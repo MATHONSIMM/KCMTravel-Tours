@@ -71,6 +71,26 @@ const cache = new Map();
 const mail = [];
 const whatsapp = []; // captured CallMeBot alerts: GET /__whatsapp
 const toSigned = buf => Array.from(buf, b => (b > 127 ? b - 256 : b));
+/** Blob stand-in. getAs('application/pdf') renders HTML with headless Chrome, like Apps Script's converter (synchronously). */
+function makeBlob(data, type, name) {
+    let bytes = data;
+    const blob = {
+        getBytes: () => (typeof bytes === "string" ? toSigned(Buffer.from(bytes, "utf8")) : bytes),
+        getDataAsString: () => (typeof bytes === "string" ? bytes : Buffer.from(bytes.map(b => b & 255)).toString("utf8")),
+        getContentType: () => type, getName: () => name, setName: n => { name = n; return blob; },
+        getAs: mime => {
+            if (mime !== "application/pdf" || !/html/.test(type)) throw new Error("mock getAs only converts HTML to PDF");
+            const fs = require("fs"), os = require("os"), path = require("path"), { execFileSync } = require("child_process");
+            const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kcmpdf-")), src = path.join(dir, "in.html"), out = path.join(dir, "out.pdf");
+            fs.writeFileSync(src, blob.getDataAsString());
+            execFileSync(process.env.CHROME || "/usr/bin/google-chrome", ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-pdf-header-footer", "--print-to-pdf=" + out, "file://" + src], { stdio: "ignore", timeout: 60000 });
+            const pdf = toSigned(fs.readFileSync(out));
+            fs.rmSync(dir, { recursive: true, force: true });
+            return makeBlob(pdf, "application/pdf", (name || "file").replace(/\.html?$/, "") + ".pdf");
+        },
+    };
+    return blob;
+}
 
 const context = {
     console,
@@ -80,7 +100,7 @@ const context = {
     LockService: { getScriptLock: () => ({ waitLock() { }, releaseLock() { } }) },
     Session: { getEffectiveUser: () => ({ getEmail: () => OWNER }) },
     MailApp: {
-        sendEmail: m => { mail.push({ ...m, time: new Date().toISOString() }); const code = /letter-spacing:4px">(\d{6})</.exec(m.htmlBody || ""); console.log(`[mail] to ${m.to}: ${m.subject}${code ? "  (code " + code[1] + ")" : ""}`); },
+        sendEmail: m => { mail.push({ ...m, attachments: (m.attachments || []).map(a => ({ name: a.getName(), type: a.getContentType(), bytes: a.getBytes().length, head: Buffer.from(a.getBytes().slice(0, 5).map(b => b & 255)).toString("latin1") })), time: new Date().toISOString() }); const code = /letter-spacing:4px">(\d{6})</.exec(m.htmlBody || ""); console.log(`[mail] to ${m.to}: ${m.subject}${code ? "  (code " + code[1] + ")" : ""}`); },
         getRemainingDailyQuota: () => 100,
     },
     DriveApp: {
@@ -94,7 +114,7 @@ const context = {
         computeDigest: (alg, s) => toSigned(crypto.createHash(alg).update(String(s), "utf8").digest()),
         base64Decode: s => toSigned(Buffer.from(s, "base64")),
         base64Encode: bytes => Buffer.from(bytes.map(b => b & 255)).toString("base64"),
-        newBlob: (bytes, type, name) => ({ getBytes: () => bytes, getContentType: () => type, getName: () => name }),
+        newBlob: (bytes, type, name) => makeBlob(bytes, type, name),
         formatDate: (d, tz, fmt) => {
             const p2 = n => String(n).padStart(2, "0"), M = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
             const map = { yyyy: String(d.getFullYear()), yy: String(d.getFullYear()).slice(2), MMM: M[d.getMonth()], MM: p2(d.getMonth() + 1), dd: p2(d.getDate()), d: String(d.getDate()), HH: p2(d.getHours()), mm: p2(d.getMinutes()) };
@@ -127,7 +147,7 @@ const context = {
 };
 vm.createContext(context);
 // same order as scripts/build_backend.py (dist/KCM-Backend.gs)
-const FILES = ["Vendor.gs", "Security.gs", "Pricing.gs", "Code.gs", "Ops.gs", "Assistant.gs", "Demo.gs"];
+const FILES = ["Vendor.gs", "Security.gs", "Pricing.gs", "Code.gs", "Ops.gs", "QuotePdf.gs", "Assistant.gs", "Demo.gs"];
 const code = FILES.map(f => fs.readFileSync(path.join(__dirname, "..", "apps-script", f), "utf8")).join("\n;\n");
 vm.runInContext(code + "\n;this.__api = { doGet, doPost, setup, opsSweep, backfillTickets_, setUserFields_, legacyHashPassword_, upsertUser_, loadDemoData_, removeDemoData_ };", context, { filename: "KCM-Backend.gs" });
 props.set("GOOGLE_CLIENT_ID", CLIENT_ID);

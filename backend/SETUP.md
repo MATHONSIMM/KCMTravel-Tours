@@ -127,6 +127,14 @@ Accounts from before 1.5 keep working: an account with no profile gets the one m
 
 **Removing the test admin:** create your own employee accounts first, sign in as one to check what they see, then **KCM Admin → Remove test admin**.
 
+## Quotation PDF and email (v1.6)
+
+On an approved quotation, staff click **Download PDF** or **Email to customer**. The email is pre-filled from a template (ticket number in the subject, "Hi <name>", total, deposit, WhatsApp number), can be edited, and is sent from the KCM Google account with the PDF attached automatically. Sending marks the quotation Sent and notes it on the ticket.
+
+Before going live, a manager fills in **Dashboard → Settings → Quotation PDF & email**: company details, phone/WhatsApp, the email address customers reply to, bank details for the payment instructions, who signs, a signature image (stored privately in the KCM Operations Files folder on Drive), and the email wording. These are stored in the **OpsSettings** tab, never in the code or the public repository. The demo data fills in example details marked "(demo)"; **Remove demo data** clears them.
+
+Note: the first time a new version sends an email with an attachment or reads the signature file, Google may ask you to authorise the script again (run `setup` once from the editor).
+
 ## What's where
 
 | Tab | Contents |

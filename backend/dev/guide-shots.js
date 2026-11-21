@@ -44,7 +44,7 @@ async function shot(p, name, opts = {}) {
     if (opts.mark) await unmark(p);
   } catch (e) { fails.push(name + ': ' + e.message.split('\n')[0]); }
 }
-async function step(name, fn) { try { await fn(); } catch (e) { fails.push(name + ': ' + e.message.split('\n')[0]); console.log('  ! step failed:', name, e.message.split('\n')[0]); } }
+async function step(name, fn) { try { await fn(); } catch (e) { fails.push(name + ': ' + e.message.split('\n')[0]); console.log('  ! step failed:', name, e.message.split('\n').slice(0, 3).join(' | ')); } }
 
 (async () => {
   const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -166,7 +166,39 @@ async function step(name, fn) { try { await fn(); } catch (e) { fails.push(name 
     // new quotation editor
     await go(a, '#ticket/' + req.ref, '.tk-head'); await a.click('[data-tab=quotes]'); await a.waitForTimeout(500);
     const qn = await a.$('[data-qnew]');
-    if (qn) { await qn.click(); await a.waitForSelector('[data-ops-modal][open] .q-lines'); await a.fill('[data-ops-modal] [data-line] input[name=desc] >> nth=0', 'Safari vehicle and driver'); await a.fill('[data-ops-modal] [data-line] input[name=cost] >> nth=0', '3200'); await a.fill('[data-ops-modal] input[name=selling]', '7500'); await a.selectOption('[data-ops-modal] select[name=vat]', 'exclusive'); await a.waitForTimeout(400); await shot(a, '46-quote-editor'); await a.keyboard.press('Escape'); }
+    if (qn) {
+      await qn.click(); await a.waitForSelector('[data-ops-modal][open] .q-lines');
+      const MD = '[data-ops-modal]';
+      await a.fill(`${MD} [data-item] input[name=idesc] >> nth=0`, 'Kruger full-day safari'); await a.fill(`${MD} [data-item] input[name=idet] >> nth=0`, 'Open vehicle, guide and park entry');
+      await a.fill(`${MD} [data-item] input[name=iqty] >> nth=0`, '2'); await a.fill(`${MD} [data-item] input[name=iprice] >> nth=0`, '3150');
+      await a.click(`${MD} [data-additem]`);
+      await a.fill(`${MD} [data-item] input[name=idesc] >> nth=1`, 'Airport transfer'); await a.fill(`${MD} [data-item] input[name=idet] >> nth=1`, 'KMIA to the lodge, return');
+      await a.fill(`${MD} [data-item] input[name=iprice] >> nth=1`, '1200');
+      await a.fill(`${MD} [data-line] input[name=desc] >> nth=0`, 'Safari vehicle and driver'); await a.fill(`${MD} [data-line] input[name=cost] >> nth=0`, '3200');
+      await a.selectOption(`${MD} select[name=vat]`, 'exclusive'); await a.waitForTimeout(400);
+      check('customer lines fill in the selling price (2 x 3150 + 1200 = 7500)', (await a.inputValue(`${MD} input[name=selling]`)) === '7500');
+      await a.evaluate(() => { const d = document.querySelector('[data-ops-modal] form') || document.querySelector('[data-ops-modal]'); d.scrollTop = 0; document.querySelector('[data-ops-modal]').scrollTop = 0; });
+      await shot(a, '46-quote-editor', { mark: [['.q-itemlines', 'A'], [`${MD} [data-additem]`, '1'], [`${MD} [data-lines]`, 'B']] });
+      await a.click(`${MD} button[type=submit]`); await a.waitForSelector('.q-card [data-qstep=submit]', { timeout: 20000 });
+      const qid = await a.getAttribute('.q-card [data-qstep=submit]', 'data-q');
+      await call('quoteAction', { quoteId: qid, step: 'submit' }, NOMSA); await call('quoteAction', { quoteId: qid, step: 'approve' }, MGR);
+      await a.reload(); await a.waitForSelector('.tk-head'); await a.click('[data-tab=quotes]'); await a.waitForSelector('[data-qmail]');
+      await shot(a, '80-quote-card', { mark: [['[data-qmail]', '1'], ['[data-qpdf]', '2'], ['[data-qsend]', '3']] });
+      const [dl] = await Promise.all([a.waitForEvent('download', { timeout: 60000 }), a.click('.q-card [data-qpdf] >> nth=0')]);
+      const pdfPath = '/tmp/guide-quote.pdf'; await dl.saveAs(pdfPath);
+      check('Download PDF saves the quotation as a PDF file', require('fs').readFileSync(pdfPath).slice(0, 5).toString() === '%PDF-' && /^KCM Quotation KCM-\d{4}-\d{6}-Q\d+\.pdf$/.test(dl.suggestedFilename()), dl.suggestedFilename());
+      require('child_process').execFileSync('pdftoppm', ['-r', '110', '-png', '-f', '1', '-l', '1', '-singlefile', pdfPath, OUT + '/83-quote-pdf']);
+      await a.click('[data-qmail]'); await a.waitForSelector(`${MD}[open] textarea[name=message]`);
+      if (!(await a.inputValue(`${MD} input[name=to]`))) await a.fill(`${MD} input[name=to]`, 'guest@example.com');
+      await shot(a, '81-quote-email', { mark: [[`${MD} input[name=subject]`, '1'], [`${MD} textarea[name=message]`, '2'], ['.q-attach', '3'], [`${MD} button[type=submit]`, '4']] });
+      const subj = await a.inputValue(`${MD} input[name=subject]`), msg = await a.inputValue(`${MD} textarea[name=message]`);
+      check('the email is pre-filled: ticket number in the subject, "Hi <name>" greeting', subj.includes(req.ref) && /^Hi /.test(msg));
+      await a.click(`${MD} button[type=submit]`); await a.waitForSelector('.toast'); await a.waitForTimeout(1500);
+      const sentMail = (await (await fetch(M + '/__mail')).json()).reverse().find(m => m.subject === subj);
+      check('sending emails the customer with the PDF attached and marks the quotation Sent', sentMail && sentMail.attachments.length === 1 && sentMail.attachments[0].head === '%PDF-' && (await call('getTicket', { ref: req.ref }, NOMSA)).data.quotes[0].status === 'Sent');
+    }
+    await go(o, '#opssettings', '[data-qset]');
+    await shot(o, '82-quote-settings', { full: true, mark: [['[data-qset] input[name=bankName]', '1'], ['[data-qset] input[name=sigfile]', '2'], ['[data-qset] textarea[name=ebody]', '3']] });
   });
 
   // ---------- finance: verify deposit; management confirms; travelling → complete guard ----------

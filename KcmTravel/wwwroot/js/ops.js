@@ -639,12 +639,15 @@
                 const acts = [];
                 if (q.status === "Draft" && A.quotePrepare) { acts.push(`<button type="button" class="btn btn--ghost btn--sm" data-qedit="${esc(q.id)}">Edit</button>`); acts.push(A.quoteApprove ? btn("approve", "Approve", "btn--primary") : btn("submit", "Submit for approval", "btn--primary")); }
                 if (q.status === "Awaiting approval" && A.quoteApprove) { acts.push(btn("approve", "Approve", "btn--primary")); acts.push(btn("reopen", "Send back")); }
-                if (q.status === "Approved" && A.edit) acts.push(`<button type="button" class="btn btn--primary btn--sm" data-qsend="${esc(q.id)}">Send to customer</button>`);
+                if (["Approved", "Sent", "Accepted"].includes(q.status) && A.edit && A.quotePrepare) acts.push(`<button type="button" class="btn btn--primary btn--sm" data-qmail="${esc(q.id)}">${q.status === "Approved" ? "Email to customer" : "Email again"}</button>`);
+                if (q.status !== "Superseded" && (A.quotePrepare || can("ops.view.all")) && !t.limited) acts.push(`<button type="button" class="btn btn--ghost btn--sm" data-qpdf="${esc(q.id)}">${["Draft", "Awaiting approval"].includes(q.status) ? "Preview PDF (draft)" : "Download PDF"}</button>`);
+                if (q.status === "Approved" && A.edit) acts.push(`<button type="button" class="btn btn--ghost btn--sm" data-qsend="${esc(q.id)}">Shared another way</button>`);
                 if (["Sent", "Expired"].includes(q.status) && A.edit) { acts.push(btn("accept", "Customer accepted", "btn--primary")); acts.push(btn("decline", "Customer declined")); }
                 return `<article class="q-card q--${esc(q.status.toLowerCase().replace(/\s/g, "-"))}">
-                    <header><h3>Version ${q.version}</h3><span class="status status--${q.status === "Accepted" ? "good" : ["Declined", "Expired"].includes(q.status) ? "bad" : q.status === "Superseded" ? "muted" : "warn"}">${esc(q.status)}</span></header>
+                    <header><h3>Version ${q.version}${q.number ? ` <small class="muted">${esc(q.number)}</small>` : ""}</h3><span class="status status--${q.status === "Accepted" ? "good" : ["Declined", "Expired"].includes(q.status) ? "bad" : q.status === "Superseded" ? "muted" : "warn"}">${esc(q.status)}</span></header>
                     <dl class="q-sum"><div><dt>Total</dt><dd>${money(q.final)}</dd></div><div><dt>Deposit</dt><dd>${money(q.deposit)} (${q.depositPct}%)</dd></div>${q.vat ? `<div><dt>VAT (${q.vatMode})</dt><dd>${money(q.vat)}</dd></div>` : ""}${q.cost ? `<div><dt>Supplier costs</dt><dd>${money(q.cost)}</dd></div><div><dt>Margin</dt><dd>${money(q.margin)}</dd></div>` : ""}${q.validUntil ? `<div><dt>Valid until</dt><dd>${fmtDate(q.validUntil)}</dd></div>` : ""}</dl>
-                    ${q.lines.length ? `<details><summary>Cost lines (${q.lines.length})</summary><table class="table"><tbody>${q.lines.map(l => `<tr><td>${esc(l.category)}</td><td>${esc(l.description)}${l.supplier ? `<span>${esc(l.supplier)}</span>` : ""}</td><td class="num">${money(l.cost)}</td></tr>`).join("")}</tbody></table></details>` : ""}
+                    ${q.items && q.items.length ? `<table class="table q-items"><thead><tr><th>On the customer's quotation</th><th class="num">Qty</th><th class="num">Price</th></tr></thead><tbody>${q.items.map(it => `<tr><td><strong>${esc(it.description)}</strong>${it.details ? `<span>${esc(it.details)}</span>` : ""}</td><td class="num">${it.qty}</td><td class="num">${money(it.price)}</td></tr>`).join("")}</tbody></table>` : ""}
+                    ${q.lines.length ? `<details><summary>Supplier costs, internal (${q.lines.length})</summary><table class="table"><tbody>${q.lines.map(l => `<tr><td>${esc(l.category)}</td><td>${esc(l.description)}${l.supplier ? `<span>${esc(l.supplier)}</span>` : ""}</td><td class="num">${money(l.cost)}</td></tr>`).join("")}</tbody></table></details>` : ""}
                     <p class="muted q-trail">Prepared by ${esc(staffName(q.preparedBy))} ${fmtWhen(q.preparedAt)}${q.approvedBy ? ` · approved by ${esc(staffName(q.approvedBy))} ${fmtWhen(q.approvedAt)}` : ""}${q.sentAt ? ` · sent ${fmtWhen(q.sentAt)}` : ""}${q.acceptedAt ? ` · accepted ${fmtWhen(q.acceptedAt)}` : ""}${q.declinedAt ? ` · declined ${fmtWhen(q.declinedAt)}` : ""}</p>
                     ${q.notes ? `<p>${nl(q.notes)}</p>` : ""}
                     ${acts.length ? `<div class="btn-row">${acts.join("")}</div>` : ""}</article>`;
@@ -661,6 +664,10 @@
                     modal(labels[step], `<div class="field"><label>Note (optional)</label><textarea name="note" maxlength="1000" placeholder="${step === "accept" ? "How did the customer accept? (e.g. WhatsApp message 14:05)" : ""}"></textarea></div>`,
                         async f => { await get("quoteAction", { quoteId: st.dataset.q, step, note: f.note.value }); toast("Quotation updated"); reload(); }, { submit: labels[step] });
                 }
+                const pd = e.target.closest("[data-qpdf]");
+                if (pd) downloadQuotePdf(pd.dataset.qpdf, pd);
+                const ml = e.target.closest("[data-qmail]");
+                if (ml) emailQuote(t, t.quotes.find(x => x.id === ml.dataset.qmail), reload);
                 const sd = e.target.closest("[data-qsend]");
                 if (sd) {
                     const q = t.quotes.find(x => x.id === sd.dataset.qsend), c = t.customer || {};
@@ -674,30 +681,69 @@
                 }
             });
         }
+        async function downloadQuotePdf(id, btn) {
+            const label = btn ? btn.textContent : "";
+            if (btn) { btn.disabled = true; btn.textContent = "Preparing PDF…"; }
+            try {
+                const r = await get("quotePdf", { quoteId: id });
+                const bytes = Uint8Array.from(atob(r.base64), c => c.charCodeAt(0));
+                const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+                const a = document.createElement("a"); a.href = url; a.download = r.fileName; document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+                toast(`Downloaded ${r.fileName}`);
+            } catch (err) { toast(err.message, true); }
+            if (btn) { btn.disabled = false; btn.textContent = label; }
+        }
+        async function emailQuote(t, q, reload) {
+            let d;
+            try { d = await get("quoteEmailDraft", { quoteId: q.id }); } catch (err) { toast(err.message, true); return; }
+            modal(`Email quotation ${q.number || "v" + q.version}`, `
+                <div class="field"><label>To</label><input type="email" name="to" required value="${esc(d.to)}" placeholder="customer@example.com"></div>
+                <div class="field"><label>Subject</label><input name="subject" required maxlength="180" value="${esc(d.subject)}"><p class="field-hint">Keep the ticket number ${esc(t.ref)} in the subject so replies are easy to match.</p></div>
+                <div class="field"><label>Message</label><textarea name="message" rows="11" maxlength="5000" required>${esc(d.message)}</textarea></div>
+                <p class="q-attach"><span class="q-attach-ico" aria-hidden="true">PDF</span><span><strong>${esc(d.fileName)}</strong> is attached automatically. <button type="button" class="link-btn" data-qpdf-prev>Preview it</button></span></p>
+                ${q.status === "Approved" ? `<p class="muted">Sending marks this quotation as <b>Sent</b> and moves the ticket to <b>Quotation sent</b>.</p>` : ""}`,
+            async f => {
+                const r = await get("emailQuote", { quoteId: q.id, to: f.to.value.trim(), subject: f.subject.value.trim(), message: f.message.value });
+                toast(`Quotation emailed to ${r.to}`); ticketTab[t.ref] = "quotes"; reload();
+            }, { wide: true, submit: "Send email with PDF", onOpen: f => { $("[data-qpdf-prev]", f).addEventListener("click", e => downloadQuotePdf(q.id, e.target)); } });
+        }
         function quoteEditor(t, draft, base, reload) {
             const src = draft || base || { lines: [], depositPct: cfg.depositPct, vatMode: "none" };
             const lines = (src.lines && src.lines.length ? src.lines : t.supplierQuotes.filter(s => s.status !== "Declined").map(s => ({ category: /accommodation|lodge|hotel|room|guest/i.test(s.service) ? "Accommodation" : /transport|vehicle|transfer|car|shuttle/i.test(s.service) ? "Transport" : "Other", description: s.service, supplier: s.supplier, cost: s.amount }))).concat([{}]);
+            const items = (src.items && src.items.length ? src.items : []).concat([{}]);
+            const itemRow = it => `<tr data-item><td><input name="idesc" value="${esc(it.description || "")}" placeholder="e.g. Game drive" maxlength="100"><input name="idet" value="${esc(it.details || "")}" placeholder="Details (optional), e.g. Afternoon drive" maxlength="160" class="q-det"></td><td><input name="iqty" type="number" min="0.01" step="any" value="${it.qty ?? 1}"></td><td><input name="iprice" type="number" min="0" step="0.01" value="${it.price ?? ""}" placeholder="0.00"></td><td class="num" data-itot></td><td><button type="button" class="link-btn" data-irm>Remove</button></td></tr>`;
             const lineRow = (l, i) => `<tr data-line><td><select name="cat">${opt(cfg.quoteCategories, l.category || "Accommodation")}</select></td><td><input name="desc" value="${esc(l.description || "")}" placeholder="Description"></td><td><input name="sup" value="${esc(l.supplier || "")}" placeholder="Supplier"></td><td><input name="cost" type="number" min="0" step="0.01" value="${l.cost ?? ""}" placeholder="0"></td><td><button type="button" class="link-btn" data-rm>Remove</button></td></tr>`;
             modal(draft ? `Edit draft v${draft.version}` : base ? `New version (v${base.version + 1})` : "Prepare quotation", `
+                <h3 class="q-h">Lines on the customer's quotation</h3>
+                <p class="muted">What the customer sees on the PDF. When you add lines, they set the selling price.</p>
+                <table class="table q-lines q-itemlines"><thead><tr><th>Description</th><th>Qty</th><th>Price (R)</th><th class="num">Line total</th><th></th></tr></thead><tbody data-items>${items.map(itemRow).join("")}</tbody></table>
+                <button type="button" class="btn btn--ghost btn--sm" data-additem>Add line</button>
+                <h3 class="q-h">Supplier costs <span class="muted">(internal: never on the customer's PDF)</span></h3>
                 <table class="table q-lines"><thead><tr><th>Category</th><th>Description</th><th>Supplier</th><th>Cost (R)</th><th></th></tr></thead><tbody data-lines>${lines.map(lineRow).join("")}</tbody></table>
-                <button type="button" class="btn btn--ghost btn--sm" data-addline>Add line</button>
+                <button type="button" class="btn btn--ghost btn--sm" data-addline>Add cost line</button>
                 <div class="form-grid" style="margin-top:14px">
-                    <div class="field"><label>Selling price (R)</label><input type="number" min="0" step="0.01" name="selling" value="${src.selling || ""}"></div>
+                    <div class="field"><label>Selling price (R)</label><input type="number" min="0" step="0.01" name="selling" value="${src.selling || ""}"><p class="field-hint">Set by the customer lines when you add them.</p></div>
                     <div class="field"><label>…or markup on cost (%)</label><input type="number" min="0" max="500" name="markup" placeholder="e.g. 25"></div>
                     <div class="field"><label>Discount (R)</label><input type="number" min="0" step="0.01" name="discount" value="${src.discount || ""}"></div>
                     <div class="field"><label>VAT treatment</label><select name="vat">${opt([["none", "Not VAT registered / no VAT"], ["inclusive", "Price includes 15% VAT"], ["exclusive", "Add 15% VAT"]], src.vatMode || "none")}</select></div>
                     <div class="field"><label>Deposit (%)</label><input type="number" min="0" max="100" name="dep" value="${src.depositPct ?? cfg.depositPct}"></div>
                     <div class="field"><label>Valid until</label><input type="date" name="valid" value="${dInput(draft?.validUntil) || new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)}"></div>
-                    <div class="field field--full"><label>Notes for the quotation</label><textarea name="notes" maxlength="1000">${esc(src.notes || "")}</textarea></div>
+                    <div class="field field--full"><label>Notes for the quotation (printed on the PDF)</label><textarea name="notes" maxlength="1000">${esc(src.notes || "")}</textarea></div>
                 </div>
                 <p class="q-preview" data-preview></p>`,
             async f => {
                 const ls = $$("[data-line]", f).map(r => ({ category: r.querySelector("[name=cat]").value, description: r.querySelector("[name=desc]").value, supplier: r.querySelector("[name=sup]").value, cost: r.querySelector("[name=cost]").value })).filter(l => l.description || l.cost);
-                const r = await get("saveQuote", { ref: t.ref, quoteId: draft ? draft.id : undefined, quote: { lines: ls, sellingPrice: f.selling.value, markupPct: f.markup.value, discount: f.discount.value, vatMode: f.vat.value, depositPct: f.dep.value, validUntil: f.valid.value, notes: f.notes.value } });
+                const its = $$("[data-item]", f).map(r => ({ description: r.querySelector("[name=idesc]").value.trim(), details: r.querySelector("[name=idet]").value.trim(), qty: r.querySelector("[name=iqty]").value, price: r.querySelector("[name=iprice]").value })).filter(x => x.description || x.price);
+                const r = await get("saveQuote", { ref: t.ref, quoteId: draft ? draft.id : undefined, quote: { items: its, lines: ls, sellingPrice: f.selling.value, markupPct: f.markup.value, discount: f.discount.value, vatMode: f.vat.value, depositPct: f.dep.value, validUntil: f.valid.value, notes: f.notes.value } });
                 toast(`Saved: total ${money(r.calc.final)}, deposit ${money(r.calc.deposit)}`); ticketTab[t.ref] = "quotes"; reload();
             }, { wide: true, submit: "Save quotation", onOpen: f => {
                 const preview = () => {
                     const cost = $$("[data-line] [name=cost]", f).reduce((s, x) => s + (Number(x.value) || 0), 0);
+                    let itemsTotal = 0, hasItems = false;
+                    $$("[data-item]", f).forEach(r => { const q = Number(r.querySelector("[name=iqty]").value) || 0, p = Number(r.querySelector("[name=iprice]").value) || 0; const tot = q * p; if (r.querySelector("[name=idesc]").value.trim() || p) hasItems = true; itemsTotal += tot; r.querySelector("[data-itot]").textContent = p ? money(tot) : ""; });
+                    f.selling.readOnly = f.markup.readOnly = hasItems;
+                    if (hasItems) { f.selling.value = Math.round(itemsTotal * 100) / 100; f.markup.value = ""; }
                     let sell = Number(f.selling.value) || (f.markup.value ? cost * (1 + Number(f.markup.value) / 100) : 0);
                     const sub = Math.max(0, sell - (Number(f.discount.value) || 0)), vat = f.vat.value === "exclusive" ? sub * 0.15 : f.vat.value === "inclusive" ? sub * 0.15 / 1.15 : 0;
                     const fin = f.vat.value === "exclusive" ? sub + vat : sub;
@@ -706,6 +752,8 @@
                 f.addEventListener("input", preview);
                 f.addEventListener("click", e => {
                     if (e.target.closest("[data-addline]")) { $("[data-lines]", f).insertAdjacentHTML("beforeend", lineRow({}, 0)); }
+                    if (e.target.closest("[data-additem]")) { $("[data-items]", f).insertAdjacentHTML("beforeend", itemRow({})); }
+                    if (e.target.closest("[data-irm]")) { e.target.closest("[data-item]").remove(); preview(); }
                     if (e.target.closest("[data-rm]")) { e.target.closest("[data-line]").remove(); preview(); }
                 });
                 preview();
@@ -933,6 +981,46 @@
         }
 
         /* =================== SETTINGS: checklist templates & custom statuses =================== */
+        async function quoteSettingsCard(card) {
+            let st;
+            try { st = await get("quoteSettings"); } catch (err) { card.innerHTML = `<p class="muted">${esc(err.message)}</p>`; return; }
+            const p = st.profile, fld = (k, label, hint, ph) => `<div class="field"><label for="qs-${k}">${label}</label><input id="qs-${k}" name="${k}" value="${esc(p[k] || "")}" ${ph ? `placeholder="${esc(ph)}"` : ""}>${hint ? `<p class="field-hint">${hint}</p>` : ""}</div>`;
+            const area = (k, label, rows, hint) => `<div class="field field--full"><label for="qs-${k}">${label}</label><textarea id="qs-${k}" name="${k}" rows="${rows}">${esc(p[k] || "")}</textarea>${hint ? `<p class="field-hint">${hint}</p>` : ""}</div>`;
+            card.innerHTML = `<div class="card-head"><h2>Quotation PDF &amp; email</h2></div>
+                <p class="muted">What appears on every quotation PDF and in the email that sends it. Internal supplier costs and margins never appear.</p>
+                <form data-qset class="ops-form" novalidate>
+                    <h3 class="q-h">Company details on the PDF</h3>
+                    <div class="form-grid">${fld("companyName", "Company name")}${fld("phone", "Phone / WhatsApp", "Also used in the email: “WhatsApp us on …”.", "+27 76 …")}${fld("email", "Email", "Customers' replies go here.", "quotes@…")}${fld("vatNumber", "VAT number (optional)")}${fld("regNumber", "Company registration no. (optional)")}${area("address", "Address (one line per row)", 3)}</div>
+                    <h3 class="q-h">Payment instructions</h3>
+                    <div class="form-grid">${fld("bankName", "Bank")}${fld("accountName", "Account name")}${fld("accountNumber", "Account number")}${fld("branchCode", "Branch code")}${fld("accountType", "Account type", "", "e.g. Cheque / Business")}${fld("paymentNote", "Payment note")}</div>
+                    <h3 class="q-h">Wording and signature</h3>
+                    <div class="form-grid">${area("intro", "Opening line", 2)}${area("closing", "Closing paragraph", 3)}${fld("signatory", "Signed by (name under the signature)")}
+                        <div class="field"><label for="qs-sig">Signature image (PNG or JPG, under 300 KB)</label><input id="qs-sig" type="file" accept="image/png,image/jpeg" name="sigfile"><p class="field-hint">${p.hasSignature ? "A signature is saved. Choose a new file to replace it, or <button type=\"button\" class=\"link-btn\" data-rmsig>remove it</button>." : "No signature yet: the PDF shows an empty signature line."}</p></div></div>
+                    <h3 class="q-h">Email to the customer</h3>
+                    <div class="field"><label for="qs-subj">Subject</label><input id="qs-subj" name="esubject" value="${esc(st.email.subject)}" maxlength="160"></div>
+                    <div class="field"><label for="qs-body">Message</label><textarea id="qs-body" name="ebody" rows="12">${esc(st.email.body)}</textarea>
+                        <p class="field-hint">These words are swapped in automatically: <code>{name}</code> first name, <code>{fullName}</code>, <code>{ref}</code> ticket number, <code>{quoteNo}</code>, <code>{trip}</code>, <code>{total}</code>, <code>{deposit}</code>, <code>{validUntil}</code>, <code>{whatsapp}</code>, <code>{sender}</code> the person sending. Staff can still edit the message before sending. <button type="button" class="link-btn" data-qreset>Restore the standard wording</button></p></div>
+                    <p class="form-error" data-qset-err hidden></p>
+                    <div class="btn-row"><button class="btn btn--primary btn--sm" type="submit">Save quotation settings</button></div>
+                </form>`;
+            const f = $("[data-qset]", card), err = $("[data-qset-err]", card);
+            $("[data-qreset]", card).addEventListener("click", () => { f.esubject.value = st.defaults.email.subject; f.ebody.value = st.defaults.email.body; });
+            let removeSig = false;
+            $("[data-rmsig]", card)?.addEventListener("click", e => { removeSig = true; e.target.closest(".field-hint").textContent = "The signature will be removed when you save."; });
+            f.addEventListener("submit", async e => {
+                e.preventDefault(); err.hidden = true;
+                const profile = {};
+                ["companyName", "phone", "email", "vatNumber", "regNumber", "address", "bankName", "accountName", "accountNumber", "branchCode", "accountType", "paymentNote", "intro", "closing", "signatory"].forEach(k => { profile[k] = f[k].value; });
+                let signature;
+                const file = f.sigfile.files[0];
+                if (file) {
+                    if (file.size > 300 * 1024) { err.textContent = "The signature image is too big. Use one under 300 KB."; err.hidden = false; return; }
+                    signature = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
+                }
+                try { await get("saveQuoteSettings", { profile, signature, removeSignature: removeSig, email: { subject: f.esubject.value, body: f.ebody.value } }); toast("Quotation settings saved"); quoteSettingsCard(card); }
+                catch (ex) { err.textContent = ex.message; err.hidden = false; }
+            });
+        }
         async function settings() {
             const c = await config(true);
             const tpls = await get("listTemplates");
@@ -943,13 +1031,16 @@
                     ${tpls.map(t => `<details class="tpl"><summary><strong>${esc(t.name)}</strong> <span class="muted">${t.items.length} items · ${esc(t.appliesTo || "")}</span></summary>
                         <form data-tpl="${esc(t.id)}" class="ops-form"><div class="field"><label>Name</label><input name="name" value="${esc(t.name)}" maxlength="80"></div><div class="field"><label>Used for enquiry types (comma separated)</label><input name="appliesTo" value="${esc(t.appliesTo || "")}"></div>
                         <div class="field"><label>Items: one per line, as <em>Section: item</em></label><textarea name="items" rows="12">${esc(t.items.map(i => i.section + ": " + i.label).join("\n"))}</textarea></div><button class="btn btn--primary btn--sm" type="submit">Save template</button></form></details>`).join("")}</div>
+                <div class="adm-card adm-span-2" data-qset-card><div class="card-head"><h2>Quotation PDF &amp; email</h2></div><p class="muted">Loading…</p></div>
                 <div class="adm-card"><div class="card-head"><h2>Extra statuses</h2></div>
                     <p class="muted">The 20 standard statuses and their safeguards can't be removed. Extra statuses sit before "Booking confirmed" and have no special rules.</p>
                     <ul class="mini-list">${c.custom.map(s => `<li><span>${esc(s)}</span><button type="button" class="link-btn" data-rmstatus="${esc(s)}">Remove</button></li>`).join("") || `<li class="muted">None yet.</li>`}</ul>
                     <form data-addstatus class="ops-form"><div class="field"><label>New status</label><input name="name" maxlength="40" placeholder="e.g. VISA PROCESSING"></div><button class="btn btn--ghost btn--sm" type="submit">Add status</button></form></div></div>`;
+            quoteSettingsCard($("[data-qset-card]", b));
             b.addEventListener("submit", async e => {
                 e.preventDefault();
                 const f = e.target;
+                if (f.matches("[data-qset]")) return;
                 try {
                     if (f.matches("[data-tpl]")) { await get("saveTemplate", { id: f.dataset.tpl, name: f.name.value, appliesTo: f.appliesTo.value, items: f.items.value }); toast("Template saved"); }
                     if (f.matches("[data-addstatus]")) { await get("saveCustomStatus", { name: f.name.value }); toast("Status added"); }
@@ -993,7 +1084,7 @@
             start,
             titles: { workspace: "My Workspace", ops: "Operations Overview", incoming: "Incoming Enquiries", unassigned: "Unassigned Tickets", tickets: "All Tickets", mine: "My Assigned Tickets",
                 tasks: "Tasks & Follow-ups", quotes: "Quotations", opsbookings: "Bookings", payments: "Payments", completed: "Completed Orders", workload: "Employee Workload",
-                intake: "Register an enquiry", ticket: "Ticket", customer: "Customer", opssettings: "Checklists & statuses" },
+                intake: "Register an enquiry", ticket: "Ticket", customer: "Customer", opssettings: "Settings: checklists, statuses, quotations" },
             views: {
                 workspace, ops: overview, ticket, intake, tasks, quotes, payments, workload, opssettings: settings, customer,
                 incoming: reg("incoming", { apiView: "incoming", intro: "New enquiries from Kaycee, the website and staff intake that nobody has reviewed yet.", emptyTitle: "No new enquiries", emptyText: "New website, Kaycee and staff-registered enquiries appear here." }),

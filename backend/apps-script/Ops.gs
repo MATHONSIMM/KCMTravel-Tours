@@ -27,7 +27,7 @@ Object.assign(TABS, {
   Notes: ['NoteID', 'TicketRef', 'Created', 'Author', 'Kind', 'Channel', 'Content', 'TaskID', 'Attachment'],
   Quotes: ['QuoteID', 'TicketRef', 'Version', 'Status', 'Lines', 'CostTotal', 'SellingPrice', 'Discount', 'VatMode', 'VatAmount', 'FinalAmount',
     'DepositPct', 'DepositAmount', 'ValidUntil', 'PreparedBy', 'PreparedAt', 'ApprovedBy', 'ApprovedAt', 'SentAt', 'SentBy', 'AcceptedAt',
-    'DeclinedAt', 'RecordedBy', 'Notes', 'Margin'],
+    'DeclinedAt', 'RecordedBy', 'Notes', 'Margin', 'Items'],
   Payments: ['PaymentID', 'TicketRef', 'QuoteID', 'Type', 'Amount', 'Method', 'Reference', 'PaidOn', 'RecordedBy', 'RecordedAt', 'Verification',
     'VerifiedBy', 'VerifiedAt', 'VerificationSource', 'Notes', 'IdempotencyKey', 'ApprovalStatus', 'ApprovedBy', 'ApprovedAt', 'VoidReason'],
   Suppliers: ['SupplierID', 'Name', 'Type', 'ContactName', 'Phone', 'Email', 'PartnerID', 'Notes', 'Created', 'CreatedBy', 'Active'],
@@ -99,6 +99,11 @@ Object.assign(ACTIONS, {
   saveQuote: saveQuote_,
   quoteAction: quoteAction_,
   listQuotes: listQuotes_,
+  quotePdf: b => quotePdf_(b),
+  quoteEmailDraft: b => quoteEmailDraft_(b),
+  emailQuote: b => emailQuote_(b),
+  quoteSettings: b => quoteSettings_(b),
+  saveQuoteSettings: b => saveQuoteSettings_(b),
   recordPayment: recordPayment_,
   verifyPayment: verifyPayment_,
   approveRefund: approveRefund_,
@@ -857,7 +862,15 @@ function calcQuote_(d) {
   const lines = (Array.isArray(d.lines) ? d.lines : []).slice(0, 40).map(l => ({ category: oneOf_(l.category, QUOTE_CATEGORIES, 'Other'), description: safe_(l.description, 140),
     supplier: safe_(l.supplier, 80), cost: money_(l.cost, 'a cost line') })).filter(l => l.description || l.cost);
   const cost = Math.round(lines.reduce((s, l) => s + l.cost, 0) * 100) / 100;
-  let selling = d.sellingPrice !== undefined && d.sellingPrice !== '' ? money_(d.sellingPrice, 'selling price') : 0;
+  // customer-facing lines (what the PDF shows). When present they set the selling price.
+  const items = (Array.isArray(d.items) ? d.items : []).slice(0, 30).map(it => {
+    const qty = Number(it.qty === undefined || it.qty === '' ? 1 : it.qty);
+    if (!isFinite(qty) || qty <= 0 || qty > 9999) throw userError_('Check the quantity on "' + safe_(it.description, 40) + '".');
+    return { description: safe_(it.description, 100), details: safe_(it.details, 160), qty: Math.round(qty * 100) / 100, price: money_(it.price, 'a price') };
+  }).filter(it => it.description || it.price);
+  if (items.some(it => !it.description)) throw userError_('Every quotation line needs a description.');
+  let selling = items.length ? Math.round(items.reduce((s, it) => s + it.qty * it.price, 0) * 100) / 100 : 0;
+  if (!items.length) selling = d.sellingPrice !== undefined && d.sellingPrice !== '' ? money_(d.sellingPrice, 'selling price') : 0;
   if (!selling && d.markupPct !== undefined && d.markupPct !== '') { const mk = Number(d.markupPct); if (!isFinite(mk) || mk < 0 || mk > 500) throw userError_('Check the markup %.'); selling = Math.round(cost * (1 + mk / 100) * 100) / 100; }
   if (!selling) throw userError_('Enter a selling price (or a markup %).');
   const discount = money_(d.discount, 'discount');
@@ -870,12 +883,13 @@ function calcQuote_(d) {
   if (!isFinite(pct) || pct < 0 || pct > 100) throw userError_('Deposit % must be between 0 and 100.');
   const deposit = Math.round(final * pct / 100 * 100) / 100;
   const net = vatMode === 'none' ? final : final - vat;
-  return { lines, cost, selling, discount, vatMode, vat, final, depositPct: pct, deposit, margin: Math.round((net - cost) * 100) / 100 };
+  return { lines, items, cost, selling, discount, vatMode, vat, final, depositPct: pct, deposit, margin: Math.round((net - cost) * 100) / 100 };
 }
 function quoteView_(q, user, money) {
   const expired = q.Status === 'Sent' && q.ValidUntil && day_(q.ValidUntil) + 86400000 < Date.now();
   let lines = []; try { lines = JSON.parse(q.Lines || '[]'); } catch (e) { /* */ }
-  const v = { id: q.QuoteID, ref: q.TicketRef, version: num_(q.Version), status: expired ? 'Expired' : q.Status, lines, cost: num_(q.CostTotal), selling: num_(q.SellingPrice),
+  let items = []; try { items = JSON.parse(q.Items || '[]'); } catch (e) { /* */ }
+  const v = { id: q.QuoteID, number: quoteNumber_(q), items, ref: q.TicketRef, version: num_(q.Version), status: expired ? 'Expired' : q.Status, lines, cost: num_(q.CostTotal), selling: num_(q.SellingPrice),
     discount: num_(q.Discount), vatMode: q.VatMode, vat: num_(q.VatAmount), final: num_(q.FinalAmount), depositPct: num_(q.DepositPct), deposit: num_(q.DepositAmount),
     validUntil: iso_(q.ValidUntil), preparedBy: q.PreparedBy, preparedAt: iso_(q.PreparedAt), approvedBy: q.ApprovedBy, approvedAt: iso_(q.ApprovedAt), sentAt: iso_(q.SentAt),
     sentBy: q.SentBy, acceptedAt: iso_(q.AcceptedAt), declinedAt: iso_(q.DeclinedAt), notes: q.Notes, margin: num_(q.Margin) };
@@ -892,7 +906,7 @@ function saveQuote_(b) {
     const draft = b.quoteId ? findRow_('Quotes', String(b.quoteId)) : null;
     if (b.quoteId && (!draft || draft.row.TicketRef !== f.row.Ref)) throw userError_('Quotation not found.');
     if (draft && ['Draft', 'Awaiting approval'].indexOf(draft.row.Status) === -1) throw userError_('This version can no longer be changed. Create a revised version instead.');
-    const row = { TicketRef: f.row.Ref, Status: 'Draft', Lines: JSON.stringify(calc.lines), CostTotal: calc.cost, SellingPrice: calc.selling, Discount: calc.discount, VatMode: calc.vatMode,
+    const row = { TicketRef: f.row.Ref, Status: 'Draft', Lines: JSON.stringify(calc.lines), Items: JSON.stringify(calc.items), CostTotal: calc.cost, SellingPrice: calc.selling, Discount: calc.discount, VatMode: calc.vatMode,
       VatAmount: calc.vat, FinalAmount: calc.final, DepositPct: calc.depositPct, DepositAmount: calc.deposit, ValidUntil: dateOrBlank_((b.quote || {}).validUntil, 'valid until') || new Date(Date.now() + 14 * 86400000),
       PreparedBy: user.Email, PreparedAt: new Date(), RecordedBy: user.Email, Notes: safe_((b.quote || {}).notes, 1000), Margin: calc.margin };
     let id;

@@ -34,7 +34,7 @@ const PERM_CATALOG = [
   { id: 'pay.view', kind: 'tab', group: 'Operations Centre', label: 'Payments', help: 'Payment timeline, balances and refunds.' },
   { id: 'ops.workload', kind: 'tab', group: 'Operations Centre', label: 'Employee Workload', help: 'How many tickets and tasks each person has.' },
   { id: 'audit.view', kind: 'tab', group: 'Operations Centre', label: 'Activity & Audit History', help: 'Who did what, when.' },
-  { id: 'ops.templates', kind: 'tab', group: 'Operations Centre', label: 'Checklists & statuses', help: 'Edit checklist templates.' },
+  { id: 'ops.templates', kind: 'tab', group: 'Operations Centre', label: 'Settings (checklists, statuses, quotation PDF)', help: 'Checklist templates, extra statuses, company and bank details on quotations, the quotation email.' },
   { id: 'dashboard.view', kind: 'tab', group: 'Website & partners', label: 'Website overview', help: 'Website figures and charts.' },
   { id: 'partners.view', kind: 'tab', group: 'Website & partners', label: 'Partner applications, Partners, Ratings', help: 'See partner applications and partners.' },
   { id: 'bookings.view', kind: 'tab', group: 'Website & partners', label: 'Website requests', help: 'Booking requests from the website.' },

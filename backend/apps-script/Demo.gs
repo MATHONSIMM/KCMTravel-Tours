@@ -354,7 +354,12 @@ function loadDemoData_() {
   const t0 = Date.now(), errors = [];
   DEMO_MODE_ = true;
   try {
-    if (start === 0) steps[0].run(), start = 1, props.setProperty('DEMO_PROGRESS', '1');
+    if (start === 0) {
+      steps[0].run(), start = 1, props.setProperty('DEMO_PROGRESS', '1');
+      // example quotation details so demo PDFs look complete; only if KCM has not filled in its own yet
+      if (!findRow_('OpsSettings', 'quoteProfile')) saveOpsSetting_('quoteProfile', Object.assign({}, QUOTE_PROFILE_DEFAULTS, { phone: '+27 00 000 0000 (demo)', email: 'quotes@demo.kcm.test',
+        bankName: 'Example Bank (demo)', accountName: 'KCM Travel & Tours (demo)', accountNumber: '0000000000 (demo)', branchCode: '000000', accountType: 'Business cheque', signatory: 'Thandi Nkosi (demo)' }), 'demo data');
+    }
     const T = demoTokens_();
     for (let i = start; i < steps.length; i++) {
       if (Date.now() - t0 > 4.3 * 60000) return { done: false, message: `Part loaded (${i} of ${steps.length} steps). Click "Load demo data" again to continue.` };
@@ -398,6 +403,8 @@ function removeDemoData_() {
   folders.forEach(id => { try { DriveApp.getFolderById(id).setTrashed(true); } catch (e) { /* already gone */ } });
   const props = PropertiesService.getScriptProperties();
   props.deleteProperty('DEMO_PROGRESS');
+  const qp = findRow_('OpsSettings', 'quoteProfile');
+  if (qp && /\(demo\)/.test(String(qp.row.Value))) withLock_(() => deleteRowsWhere_(sheet_('OpsSettings'), r => r[0] === 'quoteProfile'));
   // restart ticket numbering for this year if no real tickets exist yet
   const year = Utilities.formatDate(new Date(), 'Africa/Johannesburg', 'yyyy');
   if (!readTable_('Tickets').length) { props.deleteProperty('SEQ_TICKET_' + year); }

@@ -101,7 +101,7 @@ sec('signin', 'Signing in', f'''
 sec('layout', 'Finding your way around', f'''
 <p>The dark menu on the left has two groups. Click a group heading to fold it away and keep the menu tidy; the dashboard remembers your choice on that computer.</p>
 {table(['Group', 'Pages'], [
- ['<b>KCM Operations Centre</b>', 'My Workspace, Operations Overview, Incoming Enquiries, Unassigned Tickets, All Tickets, My Assigned Tickets, Tasks &amp; Follow-ups, Quotations, Bookings, Payments, Completed Orders, Employee Workload, Activity &amp; Audit History, Checklists &amp; statuses'],
+ ['<b>KCM Operations Centre</b>', 'My Workspace, Operations Overview, Incoming Enquiries, Unassigned Tickets, All Tickets, My Assigned Tickets, Tasks &amp; Follow-ups, Quotations, Bookings, Payments, Completed Orders, Employee Workload, Activity &amp; Audit History, Settings'],
  ['<b>Website &amp; partners</b>', 'Website overview, Partner applications, Partners, Partner trips &amp; payouts, Ratings, Website requests, Messages, Users &amp; access'],
 ])}
 <p>You only see the pages your access profiles allow. For example, Travel Consultants do not see Payments, Workload or Users &amp; access (Figure {fig_no[0]+2}), and Finance sees only <b>Tickets with money</b>, <b>Payments</b> and <b>Partner trips &amp; payouts</b>.</p>
@@ -196,16 +196,29 @@ sec('intake', 'Registering an enquiry (WhatsApp, phone, email, walk-in)', f'''
 sec('quotes', 'Quotations', f'''
 <p>A quotation goes through these steps. Each step is recorded on the ticket.</p>
 {table(['Step', 'Who', 'What happens'], [
- ['1. Prepare', 'Consultant', 'Open the <b>Quotations</b> tab and click <b>Prepare quotation</b>. Add cost lines (accommodation, transport, activities...), the selling price or a markup, any discount, VAT treatment, deposit percentage and the valid-until date. A preview shows the total, VAT, deposit and margin; the system recalculates everything when you save.'],
- ['2. Submit', 'Consultant', 'Click <b>Submit for approval</b>. Management is notified.'],
- ['3. Approve', 'Management', 'Check the figures and click <b>Approve</b>. A quotation must be approved before it can be sent.'],
- ['4. Send', 'Consultant or Management', 'Click <b>Send to customer</b>. You can email it to the customer from the system, or mark it as sent by WhatsApp.'],
+ ['1. Prepare', 'Consultant', 'Open the <b>Quotations</b> tab and click <b>Prepare quotation</b>. Add the <b>lines on the customer\'s quotation</b> (what they pay for: description, details, quantity, price); these set the selling price. Add the <b>supplier costs</b> (what KCM pays; internal, never on the PDF), VAT treatment, deposit percentage and valid-until date.'],
+ ['2. Submit', 'Consultant', 'Click <b>Submit for approval</b>. A manager is notified. <b>Preview PDF (draft)</b> shows how it will look, marked DRAFT.'],
+ ['3. Approve', 'Manager', 'Check the figures and click <b>Approve</b>. A quotation must be approved before it can be sent.'],
+ ['4. Send', 'Consultant or Manager', 'Click <b>Email to customer</b>: the message is filled in, and the PDF is attached automatically. Or click <b>Download PDF</b> to send it yourself (WhatsApp), then <b>Shared another way</b>.'],
  ['5. Customer answer', 'Consultant', 'Click <b>Customer accepted</b> or <b>Customer declined</b> and note how the customer replied.'],
 ])}
-{fig('46-quote-editor', 'Preparing a quotation, with the live preview at the bottom.')}
-{tip('Need to change a quotation that was already sent? Click <b>New version</b>. It becomes version 2 and the old version is kept, marked "Superseded", so you always have the history.', 'tip')}
-{fig('43-tab-quotes', 'The Quotations tab on a ticket.')}
+{fig('46-quote-editor', 'Preparing a quotation: (A) lines the customer sees, (1) add a line, (B) internal supplier costs.')}
+<h3>Download the quotation as a PDF</h3>
+<p>Every quotation has a {btn('Download PDF')} button (2). The PDF uses KCM\'s quotation layout: logo and contact details, who it is for, the quotation number (the ticket number plus the version, e.g. KCM-2026-000006-Q1), the lines with VAT, the totals and deposit, payment instructions and the authorised signature. Supplier costs and margins never appear on it.</p>
+{fig('80-quote-card', 'An approved quotation: (1) Email to customer, (2) Download PDF, (3) Shared another way.')}
+{fig('83-quote-pdf', 'The quotation PDF the customer receives (demo details).', 'tall')}
+<h3>Email it to the customer</h3>
+{steps('Click ' + btn('Email to customer') + ' on an approved quotation.',
+       'Check the subject (1). It always contains the ticket number, so replies are easy to match.',
+       'Read the message (2). It greets the customer by name and gives the total, deposit, valid-until date and KCM\'s WhatsApp number. Change anything you like.',
+       'The PDF is attached automatically (3). Click <b>Preview it</b> to check it first.',
+       'Click ' + btn('Send email with PDF') + ' (4). The quotation becomes <b>Sent</b>, the ticket moves to <b>Quotation sent</b>, and a note records who sent it to which address. Customers\' replies go to KCM\'s quotation email address.')}
+{fig('81-quote-email', 'The email window: subject with the ticket number, the message, the PDF attachment.')}
+{tip('Need to change a quotation that was already sent? Click <b>New version</b>. It becomes version 2 and the old version is kept, marked "Superseded", so you always have the history. You can also email a sent quotation again.', 'tip')}
 {fig('15-quotes', 'The Quotations page lists all quotations; use the filters to see those awaiting approval.')}
+<h3>Company details, bank details, signature and email wording (managers)</h3>
+<p>Open <b>Settings</b> and scroll to <b>Quotation PDF &amp; email</b>. Fill in the company details, the bank details printed as payment instructions (1), the opening and closing wording, the name of the person who signs and a signature image (2), and the standard email (3). Words in curly brackets such as <code>{{name}}</code> and <code>{{ref}}</code> are filled in automatically. Every new PDF and email uses the new details straight away.</p>
+{fig('82-quote-settings', 'Settings: Quotation PDF &amp; email.', 'tall')}
 ''')
 
 sec('payments', 'Payments', f'''
@@ -262,8 +275,8 @@ sec('management', 'For management: assigning, approving and confirming', f'''
 <p>The overview shows live figures calculated from the records: enquiries received, unassigned work, quotations, confirmed bookings, outstanding payments, overdue tasks, conversion rates, enquiries by source and destination, and each employee's workload. Choose <b>Today, This week, This month, This year</b> or a <b>Custom</b> date range.</p>
 {fig('10-ops-overview', 'Operations Overview (demo data).', 'tall')}
 {fig('18-workload', 'Employee Workload: active tickets, overdue tasks and work per person.')}
-<h3>Checklists &amp; statuses</h3>
-<p>Under <b>Checklists &amp; statuses</b> management can edit the checklist templates used for each trip type (full package, day tour, accommodation only, transfer, general), and add extra statuses if KCM needs them.</p>
+<h3>Settings: checklists, statuses and quotations</h3>
+<p>Under <b>Settings</b> management can edit the checklist templates used for each trip type (full package, day tour, accommodation only, transfer, general), and add extra statuses if KCM needs them.</p>
 ''')
 
 sec('lifecycle', 'The ticket journey: all statuses', f'''

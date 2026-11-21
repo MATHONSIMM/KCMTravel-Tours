@@ -19,7 +19,7 @@
 
 const APP = {
   name: 'KCM Travel & Tours',
-  version: '1.5.0',
+  version: '1.6.0',
   sessionDays: 7,
   privilegedSessionHours: 12,
   codeMinutes: 15,
@@ -1191,15 +1191,18 @@ function log_(actor, action, target, details) {
   try { sheet_('Activity').appendRow([new Date(), safe_(actor), action, safe_(target), safe_(details, 2000)]); } catch (e) { console.error(e); }
 }
 
-function sendMail_(to, subject, html) {
-  if (typeof DEMO_MODE_ !== 'undefined' && DEMO_MODE_) return; // demo data: never email anyone
+/** opts (optional): { attachments: [Blob], replyTo, cc, raw: true (html is the whole body, no footer) }. Returns false if sending failed. */
+function sendMail_(to, subject, html, opts) {
+  if (typeof DEMO_MODE_ !== 'undefined' && DEMO_MODE_) return true; // demo data: never email anyone
+  opts = opts || {};
   try {
-    MailApp.sendEmail({
+    MailApp.sendEmail(Object.assign({
       to, subject, name: APP.name,
       htmlBody: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#0e1512;max-width:560px">${html}
-        <hr style="border:0;border-top:1px solid #ddd;margin:24px 0"><p style="font-size:12px;color:#666">${APP.name} · Mbombela, Mpumalanga · 076 436 0010</p></div>`,
-    });
-  } catch (e) { console.error('Mail failed', to, e); }
+        ${opts.raw ? '' : `<hr style="border:0;border-top:1px solid #ddd;margin:24px 0"><p style="font-size:12px;color:#666">${APP.name} · Mbombela, Mpumalanga · 076 436 0010</p>`}</div>`,
+    }, opts.attachments ? { attachments: opts.attachments } : {}, opts.replyTo ? { replyTo: opts.replyTo } : {}, opts.cc ? { cc: opts.cc } : {}));
+    return true;
+  } catch (e) { console.error('Mail failed', to, e); return false; }
 }
 
 function activateUser_(email) {
