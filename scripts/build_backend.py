@@ -19,3 +19,10 @@ for f in order:
     parts.append((root / f).read_text())
 out.write_text("".join(parts))
 print("wrote", out, f"{out.stat().st_size/1024:.0f} KB")
+
+# Private copy with KCM's default quotation signature (never committed; see .gitignore).
+sig = root / "private" / "Signature.gs"
+if sig.exists():
+    priv = root / "private" / "KCM-Backend-with-signature.gs"
+    priv.write_text(out.read_text(encoding="utf-8") + "\n\n/* ===== private: Signature.gs ===== */\n" + sig.read_text(encoding="utf-8"), encoding="utf-8")
+    print(f"wrote {priv} {priv.stat().st_size // 1024} KB (PRIVATE: paste this one into Apps Script; do not publish)")

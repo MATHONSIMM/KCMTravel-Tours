@@ -995,7 +995,7 @@
                     <div class="form-grid">${fld("bankName", "Bank")}${fld("accountName", "Account name")}${fld("accountNumber", "Account number")}${fld("branchCode", "Branch code")}${fld("accountType", "Account type", "", "e.g. Cheque / Business")}${fld("paymentNote", "Payment note")}</div>
                     <h3 class="q-h">Wording and signature</h3>
                     <div class="form-grid">${area("intro", "Opening line", 2)}${area("closing", "Closing paragraph", 3)}${fld("signatory", "Signed by (name under the signature)")}
-                        <div class="field"><label for="qs-sig">Signature image (PNG or JPG, under 300 KB)</label><input id="qs-sig" type="file" accept="image/png,image/jpeg" name="sigfile"><p class="field-hint">${p.hasSignature ? "A signature is saved. Choose a new file to replace it, or <button type=\"button\" class=\"link-btn\" data-rmsig>remove it</button>." : "No signature yet: the PDF shows an empty signature line."}</p></div></div>
+                        <div class="field"><label for="qs-sig">Signature image (PNG or JPG, under 300 KB)</label><input id="qs-sig" type="file" accept="image/png,image/jpeg" name="sigfile"><p class="field-hint">${p.signatureSource === "default" ? "KCM's signature is printed on every quotation by default. Choose a file to use a different one, or <button type=\"button\" class=\"link-btn\" data-rmsig>print no signature</button>." : p.signatureSource === "uploaded" ? `An uploaded signature is used. Choose a new file to replace it, ${p.hasDefaultSignature ? "<button type=\"button\" class=\"link-btn\" data-defsig>go back to KCM's signature</button>, " : ""}or <button type="button" class="link-btn" data-rmsig>print no signature</button>.` : `No signature is printed: the PDF shows an empty signature line.${p.hasDefaultSignature ? " <button type=\"button\" class=\"link-btn\" data-defsig>Use KCM's signature</button>" : ""}`}</p></div></div>
                     <h3 class="q-h">Email to the customer</h3>
                     <div class="field"><label for="qs-subj">Subject</label><input id="qs-subj" name="esubject" value="${esc(st.email.subject)}" maxlength="160"></div>
                     <div class="field"><label for="qs-body">Message</label><textarea id="qs-body" name="ebody" rows="12">${esc(st.email.body)}</textarea>
@@ -1005,8 +1005,9 @@
                 </form>`;
             const f = $("[data-qset]", card), err = $("[data-qset-err]", card);
             $("[data-qreset]", card).addEventListener("click", () => { f.esubject.value = st.defaults.email.subject; f.ebody.value = st.defaults.email.body; });
-            let removeSig = false;
-            $("[data-rmsig]", card)?.addEventListener("click", e => { removeSig = true; e.target.closest(".field-hint").textContent = "The signature will be removed when you save."; });
+            let removeSig = false, defSig = false;
+            $("[data-rmsig]", card)?.addEventListener("click", e => { removeSig = true; defSig = false; e.target.closest(".field-hint").textContent = "No signature will be printed after you save."; });
+            $("[data-defsig]", card)?.addEventListener("click", e => { defSig = true; removeSig = false; e.target.closest(".field-hint").textContent = "KCM's signature will be used after you save."; });
             f.addEventListener("submit", async e => {
                 e.preventDefault(); err.hidden = true;
                 const profile = {};
@@ -1017,7 +1018,7 @@
                     if (file.size > 300 * 1024) { err.textContent = "The signature image is too big. Use one under 300 KB."; err.hidden = false; return; }
                     signature = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
                 }
-                try { await get("saveQuoteSettings", { profile, signature, removeSignature: removeSig, email: { subject: f.esubject.value, body: f.ebody.value } }); toast("Quotation settings saved"); quoteSettingsCard(card); }
+                try { await get("saveQuoteSettings", { profile, signature, removeSignature: removeSig, useDefaultSignature: defSig, email: { subject: f.esubject.value, body: f.ebody.value } }); toast("Quotation settings saved"); quoteSettingsCard(card); }
                 catch (ex) { err.textContent = ex.message; err.hidden = false; }
             });
         }

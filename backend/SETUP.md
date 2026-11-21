@@ -133,6 +133,8 @@ On an approved quotation, staff click **Download PDF** or **Email to customer**.
 
 Before going live, a manager fills in **Dashboard → Settings → Quotation PDF & email**: company details, phone/WhatsApp, the email address customers reply to, bank details for the payment instructions, who signs, a signature image (stored privately in the KCM Operations Files folder on Drive), and the email wording. These are stored in the **OpsSettings** tab, never in the code or the public repository. The demo data fills in example details marked "(demo)"; **Remove demo data** clears them.
 
+**Signature:** KCM's signature is built into a **private** copy of the backend, `backend/apps-script/private/KCM-Backend-with-signature.gs`, and printed on every quotation by default. Paste that private file into Apps Script instead of `dist/KCM-Backend.gs`. It is kept out of the public GitHub repository (`.gitignore`) so the signature can't be copied from there; never upload or share it. In Settings you can upload a different signature or choose to print none. Set **Signed by** to the name under the signature.
+
 Note: the first time a new version sends an email with an attachment or reads the signature file, Google may ask you to authorise the script again (run `setup` once from the editor).
 
 ## What's where

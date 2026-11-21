@@ -149,7 +149,8 @@ vm.createContext(context);
 // same order as scripts/build_backend.py (dist/KCM-Backend.gs)
 const FILES = ["Vendor.gs", "Security.gs", "Pricing.gs", "Code.gs", "Ops.gs", "QuotePdf.gs", "Assistant.gs", "Demo.gs"];
 const code = FILES.map(f => fs.readFileSync(path.join(__dirname, "..", "apps-script", f), "utf8")).join("\n;\n");
-vm.runInContext(code + "\n;this.__api = { doGet, doPost, setup, opsSweep, backfillTickets_, setUserFields_, legacyHashPassword_, upsertUser_, loadDemoData_, removeDemoData_ };", context, { filename: "KCM-Backend.gs" });
+const privSig = path.join(__dirname, "../apps-script/private/Signature.gs");
+vm.runInContext(code + (fs.existsSync(privSig) ? "\n" + fs.readFileSync(privSig, "utf8") : "") + "\n;this.__api = { doGet, doPost, setup, opsSweep, backfillTickets_, setUserFields_, legacyHashPassword_, upsertUser_, loadDemoData_, removeDemoData_ };", context, { filename: "KCM-Backend.gs" });
 props.set("GOOGLE_CLIENT_ID", CLIENT_ID);
 props.set("SITE_URL", process.env.SITE_URL || "http://127.0.0.1:5217");
 props.set("WHATSAPP_ALERTS", JSON.stringify([{ phone: "27764360010", apikey: "test" }]));

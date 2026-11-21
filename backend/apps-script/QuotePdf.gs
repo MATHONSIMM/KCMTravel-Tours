@@ -14,8 +14,10 @@ const QUOTE_PROFILE_DEFAULTS = {
   bankName: '', accountName: '', accountNumber: '', branchCode: '', accountType: '', paymentNote: 'Please use the quotation number as your payment reference.',
   signatory: '', intro: 'Thank you for your enquiry. We are pleased to quote as below.',
   closing: 'We hope you find our offer in line with your requirements. Your booking is confirmed once the deposit has been received and verified.',
-  signatureFileId: '',
+  signatureFileId: '', noSignature: false,
 };
+/** Built-in default signature (only in the private backend copy; see backend/apps-script/private/). */
+function defaultSignature_() { return typeof QUOTE_DEFAULT_SIGNATURE !== 'undefined' ? QUOTE_DEFAULT_SIGNATURE : ''; }
 const QUOTE_EMAIL_DEFAULTS = {
   subject: 'Your KCM Travel & Tours quotation {quoteNo} ({ref})',
   body: 'Hi {name},\n\nThank you for considering KCM Travel & Tours for {trip}. Please find your quotation {quoteNo} attached as a PDF.\n\nThe total comes to {total}, and a deposit of {deposit} secures your booking. This quotation is valid until {validUntil}.\n\nIf you have any questions or would like us to change anything, simply reply to this email or WhatsApp us on {whatsapp}. We would love to help you plan this trip.\n\nWarm regards,\n{sender}\nKCM Travel & Tours',
@@ -50,7 +52,8 @@ function fmtDay_(d) { return d ? Utilities.formatDate(new Date(d), 'Africa/Johan
 function quoteSettings_(b) {
   requireAnyPerm_(b.token, ['ops.templates', 'quote.prepare']);
   const p = quoteProfile_();
-  return { profile: Object.assign({}, p, { signatureFileId: undefined, hasSignature: !!p.signatureFileId }), email: quoteEmailTemplate_(), defaults: { email: QUOTE_EMAIL_DEFAULTS } };
+  const source = p.noSignature ? 'none' : p.signatureFileId ? 'uploaded' : defaultSignature_() ? 'default' : 'none';
+  return { profile: Object.assign({}, p, { signatureFileId: undefined, noSignature: undefined, hasSignature: source !== 'none', signatureSource: source, hasDefaultSignature: !!defaultSignature_() }), email: quoteEmailTemplate_(), defaults: { email: QUOTE_EMAIL_DEFAULTS } };
 }
 function saveQuoteSettings_(b) {
   const actor = requirePerm_(b.token, 'ops.templates');
@@ -58,13 +61,14 @@ function saveQuoteSettings_(b) {
   const next = Object.assign({}, cur);
   Object.keys(QUOTE_PROFILE_FIELDS).forEach(k => { if (d[k] !== undefined) next[k] = safe_(String(d[k]).replace(/\r/g, ''), QUOTE_PROFILE_FIELDS[k]).replace(/^'/, ''); });
   if (next.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(next.email)) throw userError_('Check the email address on the quotation.');
-  if (b.removeSignature) next.signatureFileId = '';
+  if (b.removeSignature) { next.signatureFileId = ''; next.noSignature = true; }
+  if (b.useDefaultSignature) { next.signatureFileId = ''; next.noSignature = false; }
   if (b.signature) {
     const m = /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.signature));
     if (!m) throw userError_('The signature must be a PNG or JPG image.');
     if (m[2].length > 400000) throw userError_('The signature image is too big. Use one under 300 KB.');
     const file = opsFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], 'Quotation signature.' + (m[1] === 'image/png' ? 'png' : 'jpg')));
-    next.signatureFileId = file.getId();
+    next.signatureFileId = file.getId(); next.noSignature = false;
   }
   saveOpsSetting_('quoteProfile', next, actor.Email);
   if (b.email) {
@@ -114,7 +118,8 @@ function quotePdfHtml_(q, t, c, prof) {
   const pax = [num_(t.Adults) && num_(t.Adults) + ' adult' + (num_(t.Adults) === 1 ? '' : 's'), num_(t.Children) && num_(t.Children) + ' child' + (num_(t.Children) === 1 ? '' : 'ren')].filter(Boolean).join(', ');
   const trip = [t.Package || t.Destination, t.DepartDate && fmtDay_(t.DepartDate) + (t.ReturnDate ? ' to ' + fmtDay_(t.ReturnDate) : ''), pax].filter(Boolean).join(' · ');
   let sig = '';
-  if (prof.signatureFileId) { try { const bl = DriveApp.getFileById(prof.signatureFileId).getBlob(); sig = `<img class="sig" src="data:${bl.getContentType()};base64,${Utilities.base64Encode(bl.getBytes())}" alt="Signature">`; } catch (e) { sig = ''; } }
+  if (!prof.noSignature && !prof.signatureFileId && defaultSignature_()) sig = `<img class="sig" src="${defaultSignature_()}" alt="Signature">`;
+  if (!prof.noSignature && prof.signatureFileId) { try { const bl = DriveApp.getFileById(prof.signatureFileId).getBlob(); sig = `<img class="sig" src="data:${bl.getContentType()};base64,${Utilities.base64Encode(bl.getBytes())}" alt="Signature">`; } catch (e) { sig = ''; } }
   const bank = [['Bank', prof.bankName], ['Account name', prof.accountName], ['Account number', prof.accountNumber], ['Branch code', prof.branchCode], ['Account type', prof.accountType], ['Reference', quoteNumber_(q)]].filter(r => r[1]);
   const contact = [prof.phone && 'Tel ' + esc_(prof.phone), prof.email && esc_(prof.email)].filter(Boolean).join(' &nbsp;·&nbsp; ');
   const first = String(c.FullName || '').split(' ')[0];
@@ -148,7 +153,7 @@ function quotePdfHtml_(q, t, c, prof) {
     .foot td { vertical-align: top; }
     h3 { font-size: 9.5pt; margin: 0 0 4px; letter-spacing: .5px; }
     .bank td { padding: 1px 10px 1px 0; font-size: 9pt; }
-    .sig { max-width: 150px; max-height: 60px; }
+    .sig { max-width: 200px; max-height: 72px; }
     .sigline { border-top: 1px solid #1d2420; width: 170px; margin-left: auto; padding-top: 3px; font-size: 8.5pt; text-align: center; }
     .small { font-size: 8.5pt; color: #555; }
   </style></head><body>
@@ -172,7 +177,7 @@ function quotePdfHtml_(q, t, c, prof) {
   <p style="margin:14px 0 18px">${nl(prof.closing)}</p>
   <table class="foot"><tr>
     <td style="width:55%">${bank.length ? `<h3>PAYMENT INSTRUCTIONS</h3><table class="bank">${bank.map(r => `<tr><td>${r[0]}</td><td><b>${esc_(r[1])}</b></td></tr>`).join('')}</table>${prof.paymentNote ? `<p class="small">${esc_(prof.paymentNote)}</p>` : ''}` : `<h3>PAYMENT</h3><p class="small">Payment details will be sent with your invoice.</p>`}</td>
-    <td style="text-align:right"><b>For, ${esc_(prof.companyName || 'KCM TRAVEL & TOURS')}</b><div style="height:66px;margin-top:6px">${sig}</div><div class="sigline">AUTHORISED SIGNATURE${prof.signatory ? '<br>' + esc_(prof.signatory) : ''}</div></td></tr></table>
+    <td style="text-align:right"><b>For, ${esc_(prof.companyName || 'KCM TRAVEL & TOURS')}</b><div style="height:76px;margin-top:6px">${sig}</div><div class="sigline">AUTHORISED SIGNATURE${prof.signatory ? '<br>' + esc_(prof.signatory) : ''}</div></td></tr></table>
   </body></html>`;
 }
 

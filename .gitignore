@@ -3,3 +3,6 @@ obj/
 .vs/
 *.user
 KcmTravel/App_Data/*.json
+
+# private: signature and the backend copy that contains it
+backend/apps-script/private/

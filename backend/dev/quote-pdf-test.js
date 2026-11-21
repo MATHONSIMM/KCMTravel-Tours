@@ -18,6 +18,15 @@ const pdfText = b64 => { fs.writeFileSync("/tmp/kcm-q.pdf", Buffer.from(b64, "ba
 (async () => {
     const M = await login("thandi.demo"), N = await login("nomsa.demo"), F = await login("fiona.demo");
     console.log("Settings");
+    const hasPrivSig = fs.existsSync(__dirname + "/../apps-script/private/Signature.gs");
+    if (hasPrivSig) {
+        const s0 = await ok("quoteSettings", {}, M);
+        check("KCM's signature is used by default (private build)", s0.profile.signatureSource === "default" && s0.profile.hasSignature);
+        const anyQ = (await ok("listQuotes", {}, M)).find(x => x.status === "Accepted");
+        fs.writeFileSync("/tmp/kcm-q0.pdf", Buffer.from((await ok("quotePdf", { quoteId: anyQ.id }, M)).base64, "base64"));
+        const imgs = execFileSync("pdfimages", ["-list", "/tmp/kcm-q0.pdf"]).toString().trim().split("\n").length - 2;
+        check("the default signature is printed on the PDF (logo + signature images)", imgs >= 2, "images: " + imgs);
+    }
     const sig = "data:image/png;base64," + fs.readFileSync(__dirname + "/../../KcmTravel/wwwroot/images/brand/icon-192.png").toString("base64");
     await expectError("a consultant cannot change the quotation settings", "saveQuoteSettings", { profile: { bankName: "X" } }, N, /access/i);
     const st = await ok("saveQuoteSettings", { profile: { phone: "+27 76 000 0000 (demo)", email: "quotes@demo.kcm.test", bankName: "Demo Bank (demo)", accountName: "KCM Travel & Tours (demo)", accountNumber: "0000000000", branchCode: "000000", signatory: "Thandi Nkosi (demo)" }, signature: sig }, M);
