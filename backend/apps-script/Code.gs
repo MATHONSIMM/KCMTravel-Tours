@@ -19,7 +19,7 @@
 
 const APP = {
   name: 'KCM Travel & Tours',
-  version: '1.6.0',
+  version: '1.7.0',
   sessionDays: 7,
   privilegedSessionHours: 12,
   codeMinutes: 15,

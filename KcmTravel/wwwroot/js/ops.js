@@ -66,12 +66,14 @@
                     <p class="notif-foot muted">Internal notifications. Nothing here is sent to customers.</p>`;
             } catch { /* signed out or offline */ }
         }
-        async function refreshBadges() {
-            const set = (k, v) => $$(`[data-badge="${k}"]`).forEach(b => { b.textContent = v; b.hidden = !v; });
+        /* menu numbers: one call returns what needs action for this person (see Inbox.gs) */
+        let countsAt = 0;
+        async function refreshBadges(force) {
+            if (!force && Date.now() - countsAt < 15000) return;
+            countsAt = Date.now();
             try {
-                if (can("ops.view.all")) { const o = await get("opsOverview", { range: "month" }); set("incoming", o.kpis.awaitingReview); set("unassigned", o.kpis.unassigned); set("overdueTasks", o.kpis.overdueTasks); }
-                if (can("quote.approve")) set("quoteApprovals", (await get("listQuotes", { status: "Awaiting approval" })).length);
-                if (can("pay.verify")) { const p = await get("listPayments", {}); set("paymentsToVerify", p.payments.filter(x => x.verification === "Unverified" || x.approvalStatus === "Pending approval").length); }
+                const c = await get("navCounts");
+                $$("[data-badge]").forEach(b => { const v = c[b.dataset.badge] || 0; if (!(b.dataset.badge in c)) return; b.textContent = v > 99 ? "99+" : v; b.hidden = !v; });
             } catch { /* non-critical */ }
         }
         function start() {
@@ -85,8 +87,9 @@
                 if (e.target.closest("[data-notif-all]")) { await get("markNotificationsRead", {}); refreshBell(); return; }
                 const a = e.target.closest("[data-notif-id]"); if (a) { panel.hidden = true; get("markNotificationsRead", { ids: [a.dataset.notifId] }).then(refreshBell); }
             });
-            refreshBell(); refreshBadges(); config().catch(() => {});
-            setInterval(() => { if (!document.hidden) { refreshBell(); refreshBadges(); } }, 90000);
+            refreshBell(); refreshBadges(true); config().catch(() => {});
+            setInterval(() => { if (!document.hidden) { refreshBell(); refreshBadges(true); } }, 60000);
+            window.addEventListener("hashchange", () => refreshBadges());
         }
 
         /* =================== TICKET REGISTER (shared by several sections) =================== */
@@ -935,6 +938,46 @@
 
         /* =================== QUOTATIONS =================== */
         let quoteFilter = "";
+        /* =================== APPROVALS (managers): everything waiting on a manager in one place =================== */
+        async function approvals() {
+            const [r] = await Promise.all([get("listApprovals"), config()]);
+            const b = body();
+            const total = r.quotes.length + r.refunds.length + r.payouts.filter(p => !p.mine).length;
+            const sec = (title, help, list, render, none) => `<div class="adm-card appr-sec"><div class="card-head"><h2>${title} <span class="appr-count">${list.length}</span></h2></div><p class="muted">${help}</p>${list.length ? list.map(render).join("") : `<p class="appr-none">${none}</p>`}</div>`;
+            const qCard = q => `<article class="appr-item" data-appr="quote" data-id="${esc(q.id)}">
+                <div class="appr-main"><p class="appr-title"><a href="#ticket/${encodeURIComponent(q.ref)}">${esc(q.ref)}</a> · ${esc(q.customer || "Customer")}${q.trip ? ` · ${esc(q.trip)}` : ""}</p>
+                    <p class="appr-meta">Version ${q.version} · prepared by ${esc(staffName(q.preparedBy))} ${fmtWhen(q.preparedAt)}${q.assignedTo ? ` · ticket owner ${esc(staffName(q.assignedTo))}` : ""}</p>
+                    <dl class="appr-figs"><div><dt>Total</dt><dd>${money(q.final)}</dd></div><div><dt>Deposit</dt><dd>${money(q.deposit)} (${q.depositPct}%)</dd></div>${q.cost ? `<div><dt>Supplier costs</dt><dd>${money(q.cost)}</dd></div><div><dt>Margin</dt><dd class="${q.margin < 0 ? "is-neg" : ""}">${money(q.margin)}${q.final ? ` (${Math.round(q.margin / (q.final - (q.vatMode === "none" ? 0 : q.vat)) * 100)}%)` : ""}</dd></div>` : ""}${q.validUntil ? `<div><dt>Valid until</dt><dd>${fmtDate(q.validUntil)}</dd></div>` : ""}</dl>
+                    ${q.items && q.items.length ? `<ul class="appr-lines">${q.items.map(it => `<li><span>${esc(it.description)}${it.qty !== 1 ? ` × ${it.qty}` : ""}</span><span>${money(it.qty * it.price)}</span></li>`).join("")}</ul>` : ""}
+                    ${q.notes ? `<p class="appr-note">${nl(q.notes)}</p>` : ""}</div>
+                <div class="appr-acts"><button type="button" class="btn btn--primary btn--sm" data-do="approve">Approve</button><button type="button" class="btn btn--ghost btn--sm" data-do="sendback">Send back</button><button type="button" class="link-btn" data-do="pdf">Preview PDF</button></div></article>`;
+            const rCard = p => `<article class="appr-item" data-appr="refund" data-id="${esc(p.id)}">
+                <div class="appr-main"><p class="appr-title">Refund ${money(p.amount)} · <a href="#ticket/${encodeURIComponent(p.ref)}">${esc(p.ref)}</a> · ${esc(p.customer || "Customer")}</p>
+                    <p class="appr-meta">${esc(p.method || "")}${p.reference ? ` · ref ${esc(p.reference)}` : ""} · recorded by ${esc(staffName(p.recordedBy))} ${fmtWhen(p.recordedAt)}</p>${p.notes ? `<p class="appr-note">${nl(p.notes)}</p>` : ""}</div>
+                <div class="appr-acts">${p.mine ? `<p class="muted appr-mine">You recorded this, so another manager must approve it.</p>` : `<button type="button" class="btn btn--primary btn--sm" data-do="approve">Approve refund</button><button type="button" class="btn btn--ghost btn--sm" data-do="reject">Reject</button>`}</div></article>`;
+            const pCard = j => `<article class="appr-item" data-appr="payout" data-id="${esc(j.id)}">
+                <div class="appr-main"><p class="appr-title">Payout ${money(j.payout)} · ${esc(j.business || "Partner")}</p>
+                    <p class="appr-meta">${esc(j.service || "")}${j.date ? ` · ${fmtDate(j.date)}` : ""}${j.guests ? ` · ${j.guests} guests` : ""} · gross ${money(j.gross)}, commission ${j.commissionPct}% · recorded by ${esc(staffName(j.createdBy))}</p>${j.notes ? `<p class="appr-note">${nl(j.notes)}</p>` : ""}</div>
+                <div class="appr-acts">${j.mine ? `<p class="muted appr-mine">You recorded this trip, so another manager must approve it.</p>` : `<button type="button" class="btn btn--primary btn--sm" data-do="approve">Approve payout</button><button type="button" class="btn btn--ghost btn--sm" data-do="hold">Put on hold</button>`}</div></article>`;
+            b.innerHTML = `<p class="ops-intro">${total ? `<b>${total}</b> item${total === 1 ? "" : "s"} waiting for a manager.` : "Nothing is waiting for approval."} Money going out is always recorded by one person and approved by another; you can't approve what you recorded yourself.</p>
+                ${can("quote.approve") ? sec("Quotations to approve", "A quotation can only be sent to the customer once a manager approves it.", r.quotes, qCard, "No quotations waiting.") : ""}
+                ${can("pay.refund.approve") ? sec("Refunds to approve", "Recorded by finance. Approving marks the refund as paid out.", r.refunds, rCard, "No refunds waiting.") : ""}
+                ${can("payouts.approve") ? sec("Partner payouts to approve", "Recorded by finance. Once approved, finance pays it and marks it Paid.", r.payouts, pCard, "No payouts waiting.") : ""}`;
+            b.addEventListener("click", async e => {
+                const btn = e.target.closest("[data-do]"); if (!btn) return;
+                const it = btn.closest("[data-appr]"), kind = it.dataset.appr, id = it.dataset.id, act = btn.dataset.do;
+                const done = msg => { toast(msg); ctx.refreshCounts?.(); approvals(); };
+                try {
+                    if (kind === "quote" && act === "pdf") return downloadQuotePdf(id, btn);
+                    if (kind === "quote" && act === "approve") { btn.disabled = true; await get("quoteAction", { quoteId: id, step: "approve" }); return done("Quotation approved. The consultant can now send it."); }
+                    if (kind === "quote" && act === "sendback") return modal("Send the quotation back", `<div class="field"><label>What should be changed?</label><textarea name="note" maxlength="1000" required placeholder="e.g. Margin too low, check the lodge rate"></textarea></div>`,
+                        async f => { if (!f.note.value.trim()) throw new Error("Say what should be changed."); await get("quoteAction", { quoteId: id, step: "reopen", note: f.note.value }); done("Sent back to draft with your note."); }, { submit: "Send back" });
+                    if (kind === "refund") { if (act === "reject" && !confirm("Reject this refund? It will not be paid out.")) return; btn.disabled = true; await get("approveRefund", { id, decision: act === "reject" ? "reject" : "approve" }); return done(act === "reject" ? "Refund rejected." : "Refund approved."); }
+                    if (kind === "payout") { btn.disabled = true; await get("setPayoutStatus", { id, status: act === "hold" ? "On hold" : "Approved" }); return done(act === "hold" ? "Payout put on hold." : "Payout approved. Finance can now pay it."); }
+                } catch (err) { toast(err.message, true); btn.disabled = false; }
+            });
+        }
+
         async function quotes() {
             await config();
             const list = await get("listQuotes", quoteFilter ? { status: quoteFilter } : {});
@@ -1082,12 +1125,12 @@
         /* =================== registry =================== */
         const reg = (view, o) => () => register(view, o);
         return {
-            start,
+            start, refreshBadges,
             titles: { workspace: "My Workspace", ops: "Operations Overview", incoming: "Incoming Enquiries", unassigned: "Unassigned Tickets", tickets: "All Tickets", mine: "My Assigned Tickets",
                 tasks: "Tasks & Follow-ups", quotes: "Quotations", opsbookings: "Bookings", payments: "Payments", completed: "Completed Orders", workload: "Employee Workload",
-                intake: "Register an enquiry", ticket: "Ticket", customer: "Customer", opssettings: "Settings: checklists, statuses, quotations" },
+                intake: "Register an enquiry", approvals: "Approvals", ticket: "Ticket", customer: "Customer", opssettings: "Settings: checklists, statuses, quotations" },
             views: {
-                workspace, ops: overview, ticket, intake, tasks, quotes, payments, workload, opssettings: settings, customer,
+                workspace, ops: overview, ticket, intake, tasks, quotes, payments, workload, opssettings: settings, customer, approvals,
                 incoming: reg("incoming", { apiView: "incoming", intro: "New enquiries from Kaycee, the website and staff intake that nobody has reviewed yet.", emptyTitle: "No new enquiries", emptyText: "New website, Kaycee and staff-registered enquiries appear here." }),
                 unassigned: reg("unassigned", { apiView: "unassigned", hideAssignee: true, sort: "created", intro: () => can("ops.assign") ? "Open tickets without an owner. Click <b>Unassigned</b> in a row to choose who handles it, or tick several tickets and assign them together." : "Open tickets without an owner. Click <b>Pick up</b> to take one; it moves to My Assigned Tickets and you become responsible for it.", emptyTitle: "Everything is assigned", emptyText: "Every open ticket has an accountable employee." }),
                 tickets: reg("tickets", { apiView: "all" }),

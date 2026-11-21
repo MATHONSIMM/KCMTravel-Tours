@@ -99,13 +99,23 @@ sec('signin', 'Signing in', f'''
 ''')
 
 sec('layout', 'Finding your way around', f'''
-<p>The dark menu on the left has two groups. Click a group heading to fold it away and keep the menu tidy; the dashboard remembers your choice on that computer.</p>
-{table(['Group', 'Pages'], [
- ['<b>KCM Operations Centre</b>', 'My Workspace, Operations Overview, Incoming Enquiries, Unassigned Tickets, All Tickets, My Assigned Tickets, Tasks &amp; Follow-ups, Quotations, Bookings, Payments, Completed Orders, Employee Workload, Activity &amp; Audit History, Settings'],
- ['<b>Website &amp; partners</b>', 'Website overview, Partner applications, Partners, Partner trips &amp; payouts, Ratings, Website requests, Messages, Users &amp; access'],
+<p>The dark menu on the left is grouped by job. You only see the groups and pages your access profiles allow, so a consultant's menu is much shorter than a manager's.</p>
+{table(['Group', 'Pages', 'Who usually sees it'], [
+ ['<b>My work</b>', 'My Workspace, My Assigned Tickets, Tasks &amp; Follow-ups', 'Anyone who works on tickets'],
+ ['<b>Tickets</b>', 'Incoming Enquiries, Unassigned Tickets, All Tickets, Completed Orders', 'Consultants, managers; finance sees "Tickets with money"'],
+ ['<b>Sales &amp; money</b>', 'Quotations, Bookings, Payments, Partner payouts', 'Consultants (quotations, bookings), finance, managers'],
+ ['<b>Website &amp; partners</b>', 'Website overview, Website requests, Messages, Partner applications, Partners, Ratings', 'Website &amp; partners officer, managers'],
+ ['<b>Management</b>', 'Operations Overview, Approvals, Employee Workload, Activity &amp; Audit History', 'Managers and administrators'],
+ ['<b>Administration</b>', 'Users &amp; access, Settings', 'Administrators and managers'],
 ])}
-<p>You only see the pages your access profiles allow. For example, Travel Consultants do not see Payments, Workload or Users &amp; access (Figure {fig_no[0]+2}), and Finance sees only <b>Tickets with money</b>, <b>Payments</b> and <b>Partner trips &amp; payouts</b>.</p>
-<div class="two">{fig('65-menu-collapsed', 'Click a group heading (1) to fold or unfold it.', 'narrow')}{fig('33-agent-menu', 'The menu as an Operations consultant sees it.', 'narrow')}</div>
+<h3>Numbers on the tabs</h3>
+<p>A small number beside a tab means something is waiting for <b>you</b>: unassigned tickets, your tasks due today, quotations to approve, payments to verify, payouts to approve or pay, new website requests and messages. The numbers update every minute and whenever you move between pages.</p>
+<h3>Pin your favourite tabs</h3>
+<p>Hover over a tab and click the <b>star</b> (1). The tab is added under <b>Pinned</b> at the top of the menu (A), up to five tabs. Click the star again to unpin it. Click a group heading to fold the group away. The dashboard remembers both on that computer.</p>
+<div class="two">{fig('84-menu', 'A manager\'s menu: (A) pinned tabs, (1) the pin star, numbers where work is waiting.', 'narrow')}{fig('33-agent-menu', 'The menu as a Travel Consultant sees it.', 'narrow')}</div>
+<h3>Search from anywhere</h3>
+<p>The search box at the top of every page (1) finds tickets by ticket number (even just <b>25</b>), customer name, the last digits of a phone number or an email address, and partners by business name. Press <b>/</b> on the keyboard to jump to it, use the arrow keys, and press <b>Enter</b> to open a result (2). You only find tickets you are allowed to open.</p>
+{fig('85-search', 'Searching for a customer by surname.')}
 <h3>The buttons at the top of every page</h3>
 <ul>
 <li>{btn('+ Register enquiry')}: record an enquiry that came in by WhatsApp, phone, email or in person.</li>
@@ -245,6 +255,9 @@ sec('payments', 'Payments', f'''
 ''')
 
 sec('management', 'For management: assigning, approving and confirming', f'''
+<h3>The Approvals inbox</h3>
+<p>Everything waiting on a manager is in one place: <b>Management → Approvals</b> (A). Quotations show the total, deposit, supplier costs, margin and the customer lines; refunds and partner payouts show who recorded them. Click {btn('Approve')} (1), or {btn('Send back')} (2) a quotation with a note saying what to change; refunds can be rejected and payouts put on hold. Money you recorded yourself is shown but can't be approved by you.</p>
+{fig('86-approvals', 'The Approvals inbox: (1) approve, (2) send back with a note.', 'tall')}
 <h3>New enquiries</h3>
 <p><b>Incoming Enquiries</b> lists everything nobody has reviewed yet; <b>Unassigned Tickets</b> lists tickets with no owner. Use the search box and filters (status, priority, employee, source, payment status, destination, dates, overdue only) to find anything quickly. {btn('CSV')} downloads the list for Excel.</p>
 {fig('12-incoming', 'Incoming Enquiries. Click a ticket number (1) to open it.')}
@@ -356,10 +369,10 @@ sec('partners', 'Partners: lodges, drivers and guides', f'''
 <h3>Partners, trips, payouts and ratings</h3>
 <ul>
 <li><b>Partners</b>: all approved partners.</li>
-<li><b>Partner trips &amp; payouts</b>: record each trip a partner did, the commission and the payout; mark payouts Approved, Paid or On hold. The partner is emailed when a payout is marked Paid.</li>
+<li><b>Partner payouts</b>: record each trip a partner did, the commission and the payout; mark payouts Approved, Paid or On hold. The partner is emailed when a payout is marked Paid.</li>
 <li><b>Ratings</b>: guest ratings of partners, which you can hide if needed.</li>
 </ul>
-<div class="two">{fig('24-payouts', 'Partner trips &amp; payouts.', 'half')}{fig('25-ratings', 'Guest ratings.', 'half')}</div>
+<div class="two">{fig('24-payouts', 'Partner payouts.', 'half')}{fig('25-ratings', 'Guest ratings.', 'half')}</div>
 <h3>What partners see</h3>
 <p>Approved partners sign in on the website and see their own portal: their businesses, trips, earnings, payouts and ratings. They cannot see anything else.</p>
 {fig('63-partner-portal', 'The partner portal (demo partner).', 'tall')}

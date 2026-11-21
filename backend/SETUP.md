@@ -127,6 +127,10 @@ Accounts from before 1.5 keep working: an account with no profile gets the one m
 
 **Removing the test admin:** create your own employee accounts first, sign in as one to check what they see, then **KCM Admin → Remove test admin**.
 
+## Dashboard menu, Approvals and search (v1.7)
+
+The menu is grouped by job (My work, Tickets, Sales & money, Website & partners, Management, Administration); people only see what their profiles allow. Numbers on the tabs come from one `navCounts` call every minute. Managers get an **Approvals** inbox (quotations, refunds, partner payouts). The search box at the top finds tickets by number, name, phone or email, and partners by name; results respect each person's access (finance can't search by phone). Staff can pin up to 5 tabs (stored in their browser).
+
 ## Quotation PDF and email (v1.6)
 
 On an approved quotation, staff click **Download PDF** or **Email to customer**. The email is pre-filled from a template (ticket number in the subject, "Hi <name>", total, deposit, WhatsApp number), can be edited, and is sent from the KCM Google account with the PDF attached automatically. Sending marks the quotation Sent and notes it on the ticket.

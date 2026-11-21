@@ -247,6 +247,20 @@ async function step(name, fn) { try { await fn(); } catch (e) { fails.push(name 
     check('finance sees only Tickets with money, Payments and payouts; tickets open read-only', navF.join('|') === 'Tickets with money|Payments|Partner trips & payouts'.replace(/ 5/, '') || navF.length === 3, navF.join('|'));
   });
 
+  // ---------- menu groups, pinned tabs, counts, search, approvals ----------
+  await step('navigation', async () => {
+    const mg = await asUser(MGR);
+    await mg.addInitScript(e => { localStorage.setItem('kcm-nav-pins:' + e, JSON.stringify(['approvals', 'unassigned'])); }, 'thandi.manager@demo.kcm.test');
+    await go(mg, '#approvals', '.appr-sec'); await mg.waitForTimeout(2500);
+    await shot(mg, '84-menu', { clip: { x: 0, y: 84, width: 240, height: 816 }, mark: [['[data-pins]', 'A'], ['.adm-nav > a[data-view="unassigned"] [data-pin]', '1']] });
+    check('the menu has job-based groups and pinned tabs', (await mg.$$eval('[data-nav-group]:not([hidden])', x => x.length)) >= 5 && await mg.isVisible('[data-pins] a[data-pin-of="approvals"]'));
+    await shot(mg, '86-approvals', { full: true, mark: [['.appr-item [data-do="approve"]', '1'], ['.appr-item [data-do="sendback"]', '2'], ['.adm-nav > a[data-view="approvals"]', 'A']] });
+    check('the Approvals inbox lists items waiting for a manager', (await mg.$$('.appr-item')).length > 0);
+    await mg.click('[data-search-input]'); await mg.keyboard.type('smith'); await mg.waitForSelector('.adm-search-item');
+    await shot(mg, '85-search', { mark: [['[data-search-input]', '1'], ['.adm-search-item', '2']] });
+    check('search finds tickets by customer name', (await mg.$$('.adm-search-item')).length > 0);
+  });
+
   // ---------- access: create an employee, first sign-in, profiles, revoke ----------
   await step('access', async () => {
     const TEMP = 'Welcome-Kcm-2026';

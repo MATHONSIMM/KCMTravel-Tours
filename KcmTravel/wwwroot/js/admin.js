@@ -54,16 +54,91 @@
                 note.innerHTML = `<strong>The Operations Centre isn't switched on yet.</strong> Your Google Apps Script is still the previous version. In the Sheet: <em>Extensions → Apps Script</em>, replace everything in <code>Code.gs</code> with <code>backend/apps-script/dist/KCM-Backend.gs</code>, run <code>setup</code>, then <em>Deploy → Manage deployments → Edit → New version</em>. Refresh this page afterwards.`;
                 body.before(note);
             }
-            if (window.KCMOps && !legacy) { const o = window.KCMOps(opsCtx()); Object.assign(VIEWS, o.views); Object.assign(TITLES, o.titles); o.start?.(); }
+            if (window.KCMOps && !legacy) { const o = window.KCMOps(opsCtx()); OPS = o; Object.assign(VIEWS, o.views); Object.assign(TITLES, o.titles); o.start?.(); }
             $$("[data-perm]").forEach(a => { a.hidden = !a.dataset.perm.split("|").some(can); });
             $("[data-mypw]").hidden = legacy;
+            setupPins(); setupSearch(legacy);
             $$("[data-nav-group]").forEach(g => { let n = g.nextElementSibling, any = false; while (n && !n.hasAttribute("data-nav-group")) { if (!n.hidden) any = true; n = n.nextElementSibling; } g.hidden = !any; });
             setupNavGroups();
             const firstTab = ($$("[data-view]").find(a => !a.hidden) || {}).dataset?.view || "overview";
             const startView = can("ops.edit.own") ? "workspace" : can("ops.view.all") ? "ops" : firstTab;
             if (!location.hash || !VIEWS[location.hash.slice(1).split("/")[0]]) location.replace("#" + startView);
-            if (can("ops.view.money") && !can("ops.view.all") && !can("ops.edit.own")) { const t = $("[data-view=tickets]"); if (t) t.lastChild.textContent = "Tickets with money"; }
+            if (can("ops.view.money") && !can("ops.view.all") && !can("ops.edit.own")) { const t = $("[data-view=tickets]"); const tn = t && [...t.childNodes].find(n => n.nodeType === 3 && n.textContent.trim()); if (tn) tn.textContent = "Tickets with money"; renderPins(); }
             route();
+        }
+
+        let OPS = null;
+        /* ---------- pinned tabs: up to 5 favourites at the top of the menu (per person, per browser) ---------- */
+        const PIN_MAX = 5;
+        const pinKey = () => "kcm-nav-pins:" + (me && me.email);
+        function readPins() { try { return JSON.parse(localStorage.getItem(pinKey()) || "[]"); } catch { return []; } }
+        function savePins(l) { try { localStorage.setItem(pinKey(), JSON.stringify(l)); } catch { /* storage unavailable */ } }
+        const STAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>`;
+        function renderPins() {
+            const pins = readPins().filter(v => { const a = $(`.adm-nav > a[data-view="${v}"]`); return a && !a.hidden; });
+            const list = $("[data-pin-list]"); list.innerHTML = "";
+            pins.forEach(v => {
+                const a = $(`.adm-nav > a[data-view="${v}"]`).cloneNode(true);
+                a.removeAttribute("data-view"); a.removeAttribute("data-perm"); a.dataset.pinOf = v; a.classList.remove("nav-collapsed", "is-active");
+                const st = a.querySelector("[data-pin]"); if (st) { st.dataset.unpin = v; st.removeAttribute("data-pin"); st.setAttribute("aria-label", "Unpin"); st.classList.add("is-on"); }
+                list.append(a);
+            });
+            $("[data-pins]").hidden = !pins.length;
+            $$(".adm-nav > a[data-view]").forEach(a => { const b = a.querySelector("[data-pin]"); if (!b) return; const on = pins.includes(a.dataset.view); b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", (on ? "Unpin " : "Pin ") + a.textContent.trim()); b.title = on ? "Unpin" : "Pin to the top"; });
+            const active = $(".adm-nav > a.is-active"); if (active) $$("[data-pin-of]").forEach(x => x.classList.toggle("is-active", x.dataset.pinOf === active.dataset.view));
+        }
+        function setupPins() {
+            $$(".adm-nav > a[data-view]").forEach(a => { if (!a.querySelector("[data-pin]")) a.insertAdjacentHTML("beforeend", `<span class="nav-pin" data-pin role="button" tabindex="0">${STAR}</span>`); });
+            const nav = $("[data-adm-nav]");
+            const toggle = e => {
+                const b = e.target.closest("[data-pin], [data-unpin]"); if (!b) return false;
+                e.preventDefault(); e.stopPropagation();
+                const v = b.dataset.unpin || b.closest("a").dataset.view;
+                let pins = readPins();
+                if (pins.includes(v)) pins = pins.filter(x => x !== v);
+                else if (pins.length >= PIN_MAX) { toast(`You can pin up to ${PIN_MAX} tabs. Unpin one first.`, true); return true; }
+                else pins.push(v);
+                savePins(pins); renderPins(); return true;
+            };
+            nav.addEventListener("click", toggle);
+            nav.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.closest("[data-pin], [data-unpin]")) toggle(e); });
+            renderPins();
+        }
+
+        /* ---------- search from anywhere: ticket number, customer name, phone, email; partners ---------- */
+        function setupSearch(legacy) {
+            const box = $("[data-search]"); if (!box || legacy || sample) return;
+            box.hidden = false;
+            const input = $("[data-search-input]"), panel = $("[data-search-panel]");
+            let timer = 0, seq = 0, items = [], focus = -1;
+            const close = () => { panel.hidden = true; focus = -1; };
+            const go = href => { close(); input.value = ""; input.blur(); location.hash = href; };
+            const paint = () => items.forEach((el, i) => el.classList.toggle("is-focus", i === focus));
+            async function run() {
+                const q = input.value.trim(), my = ++seq;
+                if (q.length < 2) { close(); return; }
+                panel.hidden = false; panel.innerHTML = `<p class="muted adm-search-note">Searching…</p>`;
+                let r; try { r = await get("search", { q }); } catch (err) { if (my === seq) panel.innerHTML = `<p class="form-error adm-search-note">${esc(err.message)}</p>`; return; }
+                if (my !== seq) return;
+                const t = r.tickets || [], p = r.partners || [];
+                panel.innerHTML = (t.length ? `<p class="adm-search-h">Tickets${r.total > t.length ? ` <span class="muted">(first ${t.length} of ${r.total})</span>` : ""}</p>${t.map(x => `<a href="#ticket/${encodeURIComponent(x.ref)}" class="adm-search-item" role="option"><strong>${esc(x.ref)}</strong><span>${esc(x.customer || "No name")}${x.trip ? " · " + esc(x.trip) : ""}</span><em class="${x.open ? "" : "is-closed"}">${esc(x.status)}</em></a>`).join("")}` : "")
+                    + (p.length ? `<p class="adm-search-h">Partners</p>${p.map(x => `<a href="#applications/${encodeURIComponent(x.id)}" class="adm-search-item" role="option"><strong>${esc(x.name)}</strong><span>Partner</span><em>${esc(x.status)}</em></a>`).join("")}` : "")
+                    || `<p class="muted adm-search-note">Nothing found for “${esc(q)}”. Try a ticket number (e.g. 25 or KCM-2026-000025), a surname, or the last digits of a phone number.</p>`;
+                items = $$(".adm-search-item", panel); focus = items.length ? 0 : -1; paint();
+            }
+            input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 250); });
+            input.addEventListener("focus", () => { if (input.value.trim().length >= 2 && panel.innerHTML) panel.hidden = false; });
+            input.addEventListener("keydown", e => {
+                if (e.key === "ArrowDown" && items.length) { e.preventDefault(); focus = (focus + 1) % items.length; paint(); }
+                else if (e.key === "ArrowUp" && items.length) { e.preventDefault(); focus = (focus - 1 + items.length) % items.length; paint(); }
+                else if (e.key === "Enter" && focus >= 0 && items[focus]) { e.preventDefault(); go(items[focus].getAttribute("href")); }
+                else if (e.key === "Escape") { close(); input.blur(); }
+            });
+            panel.addEventListener("click", e => { const a = e.target.closest(".adm-search-item"); if (a) { e.preventDefault(); go(a.getAttribute("href")); } });
+            document.addEventListener("click", e => { if (!e.target.closest("[data-search]")) close(); });
+            document.addEventListener("keydown", e => {
+                if (e.key === "/" && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable) { e.preventDefault(); input.focus(); input.select(); }
+            });
         }
 
         /* ---------- collapsible menu groups (remembered per browser) ---------- */
@@ -144,6 +219,7 @@
             const fn = VIEWS[view] || VIEWS.overview;
             const navView = VIEWS[view] ? (view === "ticket" || view === "customer" ? "tickets" : view) : "overview";
             $$("[data-view]").forEach(a => a.classList.toggle("is-active", a.dataset.view === navView));
+            $$("[data-pin-of]").forEach(a => a.classList.toggle("is-active", a.dataset.pinOf === navView));
             openGroupOf($("[data-view].is-active"));
             $("[data-adm-title]").textContent = TITLES[view] || TITLES.overview;
             $("[data-adm-eyebrow]").textContent = `${me.name || me.email} · ${me.jobTitle || ROLE_LABEL[me.role] || me.role}`;
@@ -642,11 +718,11 @@
         /* ---------- small UI helpers ---------- */
         /** Helpers shared with the Operations Centre module (ops.js). */
         function opsCtx() {
-            return { get, esc, R, fmtDate, fmtWhen, toast, kpi, empty, hBars, segBar, lineChart, downloadCsv, $, $$, can, ROLE_LABEL, route,
+            return { refreshCounts: () => OPS && OPS.refreshBadges(true), get, esc, R, fmtDate, fmtWhen, toast, kpi, empty, hBars, segBar, lineChart, downloadCsv, $, $$, can, ROLE_LABEL, route,
                 body: () => body, me: () => me, sample: () => sample, setTitle: t => { $("[data-adm-title]").textContent = t; } };
         }
         function kpi(label, value, sub, href) { return `<a class="kpi" href="${href}"><span class="kpi-label">${label}</span><strong class="kpi-value">${value}</strong><span class="kpi-sub">${sub}</span></a>`; }
-        function setBadges(k) { $$("[data-badge]").forEach(b => { const v = k[b.dataset.badge] || 0; b.textContent = v; b.hidden = !v; }); }
+        function setBadges(k) { $$("[data-badge]").forEach(b => { if (!(b.dataset.badge in k)) return; const v = k[b.dataset.badge] || 0; b.textContent = v; b.hidden = !v; }); }
         const ACTION_TEXT = {
             sign_in: "signed in", application_started: "started an application", application_submitted: "submitted an application", application_resubmitted: "resubmitted an application",
             application_approve: "approved", application_reject: "rejected", application_needs_info: "asked for more info on", booking_request: "requested a booking", booking_status: "updated booking",

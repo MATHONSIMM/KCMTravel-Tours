@@ -147,7 +147,7 @@ const context = {
 };
 vm.createContext(context);
 // same order as scripts/build_backend.py (dist/KCM-Backend.gs)
-const FILES = ["Vendor.gs", "Security.gs", "Pricing.gs", "Code.gs", "Ops.gs", "QuotePdf.gs", "Assistant.gs", "Demo.gs"];
+const FILES = ["Vendor.gs", "Security.gs", "Pricing.gs", "Code.gs", "Ops.gs", "QuotePdf.gs", "Inbox.gs", "Assistant.gs", "Demo.gs"];
 const code = FILES.map(f => fs.readFileSync(path.join(__dirname, "..", "apps-script", f), "utf8")).join("\n;\n");
 const privSig = path.join(__dirname, "../apps-script/private/Signature.gs");
 vm.runInContext(code + (fs.existsSync(privSig) ? "\n" + fs.readFileSync(privSig, "utf8") : "") + "\n;this.__api = { doGet, doPost, setup, opsSweep, backfillTickets_, setUserFields_, legacyHashPassword_, upsertUser_, loadDemoData_, removeDemoData_ };", context, { filename: "KCM-Backend.gs" });
