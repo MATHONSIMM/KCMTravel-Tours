@@ -863,3 +863,21 @@
         boot();
     });
 })();
+
+/* Slide-in menu on phones: the ≡ button opens the left panel; a tap outside, Escape or choosing a page closes it. */
+(function () {
+    "use strict";
+    var btn = document.querySelector("[data-side-toggle]"), side = document.getElementById("adm-side"), scrim = document.querySelector("[data-side-close]");
+    if (!btn || !side) return;
+    var set = function (open) {
+        document.body.classList.toggle("side-open", open);
+        btn.setAttribute("aria-expanded", String(open)); btn.setAttribute("aria-label", open ? "Close the menu" : "Open the menu");
+        if (scrim) scrim.hidden = !open;
+        if (open) { var f = side.querySelector("a:not([hidden]), button"); if (f) f.focus(); } else if (side.contains(document.activeElement)) btn.focus();
+    };
+    btn.addEventListener("click", function () { set(!document.body.classList.contains("side-open")); });
+    if (scrim) scrim.addEventListener("click", function () { set(false); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && document.body.classList.contains("side-open")) set(false); });
+    side.addEventListener("click", function (e) { var a = e.target.closest("a[href^='#']"); if (a && !e.target.closest("[data-pin], [data-unpin]") && window.matchMedia("(max-width: 900px)").matches) set(false); });
+    window.matchMedia("(max-width: 900px)").addEventListener("change", function (m) { if (!m.matches) set(false); });
+})();

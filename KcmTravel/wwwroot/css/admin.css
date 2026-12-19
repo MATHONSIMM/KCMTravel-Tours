@@ -171,3 +171,45 @@
 
 .doc-admin { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 8px; }
 .doc-admin li { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #f6f3ec; border-radius: 12px; padding: 10px 12px; font-weight: 600; }
+
+/* ===== Operations Centre header (no public website tabs) and slide-in menu on phones ===== */
+.page-admin { --header-h: 64px; }
+.site-header--ops { height: var(--header-h); position: sticky; top: 0; }
+.ops-head { height: 100%; display: flex; align-items: center; gap: 12px; padding: 0 clamp(12px, 2vw, 24px); }
+.ops-brand { gap: 10px; }
+.ops-brand .brand-logo { width: 44px; }
+.ops-brand-word { font-family: var(--font-display); font-size: 18px; line-height: 1.05; }
+.ops-brand-word strong { font-weight: 700; }
+.ops-brand-word span { font-style: italic; font-weight: 400; }
+.ops-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.ops-site-link { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 99px; border: 1px solid var(--line); color: inherit; text-decoration: none; font-weight: 600; font-size: 14px; }
+.ops-site-link svg, .ops-menu-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ops-site-link:hover { border-color: var(--earth); }
+.ops-menu-btn { display: none; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: inherit; place-items: center; cursor: pointer; }
+.adm-scrim { display: none; }
+@media (max-width: 900px) {
+    .ops-menu-btn { display: grid; }
+    .ops-site-link span, .ops-brand-word span { display: none; }
+    .adm { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+    .adm-side { position: fixed; top: 0; left: 0; bottom: 0; width: min(300px, 86vw); height: 100vh; height: 100dvh; padding: 18px 12px; z-index: 300; overflow-y: auto; transform: translateX(-105%); transition: transform .25s ease, box-shadow .25s; box-shadow: none; }
+    body.side-open .adm-side { transform: none; box-shadow: 20px 0 50px -20px rgba(0,0,0,.6); }
+    .adm-nav { flex-direction: column; overflow: visible; }
+    .adm-nav a { white-space: normal; padding: 11px 14px; font-size: 15px; }
+    .adm-side-foot { display: block; }
+    .adm-scrim:not([hidden]) { display: block; position: fixed; inset: 0; background: rgba(10, 14, 12, .45); z-index: 290; }
+    body.side-open { overflow: hidden; }
+}
+@media (max-width: 900px) and (prefers-reduced-motion: reduce) { .adm-side { transition: none; } }
+.site-header--ops [data-open-register] { display: none !important; }
+/* phone: keep the account menu (sign out), group labels in the slide-in menu, wrap the top buttons, Kaycee behind the menu */
+@media (max-width: 1024px) {
+    .site-header--ops .auth-slot { display: flex; }
+    .site-header--ops .account-name, .site-header--ops .account-btn > svg { display: none; }
+    .site-header--ops .auth-link span { display: none; }
+}
+@media (max-width: 900px) {
+    .adm-side .adm-nav-group { display: flex; }
+    .adm-side .adm-nav a.nav-collapsed { display: none; }
+    .adm-top-actions { flex-wrap: wrap; }
+    body.side-open .kca { display: none; }
+}

@@ -61,6 +61,35 @@
 <body class="@bodyClass">
     <a class="skip-link" href="#main">Skip to content</a>
 
+    @if (appShell)
+    {
+    <header class="site-header site-header--ops">
+        <div class="ops-head">
+            <button class="ops-menu-btn" type="button" data-side-toggle aria-label="Open the menu" aria-expanded="false" aria-controls="adm-side">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            </button>
+            <a class="brand ops-brand" href="/admin" aria-label="KCM Operations Centre">
+                <img class="brand-logo brand-logo--dark" src="/images/brand/kcm-logo.svg" alt="" width="44" height="34" />
+                <span class="ops-brand-word"><strong>KCM</strong> <span>Operations Centre</span></span>
+            </a>
+            <div class="header-actions ops-actions">
+                <a class="ops-site-link" href="/" title="Open the public website"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/><circle cx="12" cy="12" r="9"/></svg><span>Website</span></a>
+                <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" title="Dark / light theme">
+                    <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z"/></svg>
+                    <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+                </button>
+                <div class="auth-slot" data-auth-slot>
+                    <button class="auth-link" type="button" data-open-signin>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>
+                        <span>Sign in</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+    }
+    else
+    {
     <header class="site-header @(heroHeader ? "site-header--over-hero" : "")" data-header>
         <div class="container header-inner">
             <a class="brand" href="/" aria-label="@site.Name home">
@@ -108,6 +137,7 @@
             </div>
         </div>
     </header>
+    }
 
     <main id="main">
         @RenderBody()
